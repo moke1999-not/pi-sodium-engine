@@ -2,6 +2,8 @@
 
 PI-Desktop 主界面的保守型性能插件。**本版实现隐藏会话装饰动画暂停、消息时间戳格式缓存和按需性能采样，不是方案中全部宿主优化的实现，也没有未经实机测量的加速承诺。**
 
+**只想安装？[直接下载 0.1.4 插件安装包（.piplug）](https://github.com/moke1999-not/pi-sodium-engine/raw/refs/heads/main/dist/local.pi-sodium-engine-0.1.4.piplug)**，然后按下方[下载与安装](#下载与安装)操作。不要用「Code → Download ZIP」安装。
+
 ## 当前能力
 
 - 会话的宿主容器被标记为不可见时，暂停六类已确认的循环装饰动画；重新可见后从暂停时的相位续播，不销毁节点、不重播入场动画；这不等于继续推进不可见期间的墙钟相位。
@@ -13,15 +15,29 @@ PI-Desktop 主界面的保守型性能插件。**本版实现隐藏会话装饰�
 
 不读取消息或输入内容，不改写流式协议，不读取文件、不联网、不上传遥测，不改变模型速度、后台 Agent 执行、草稿归属、发送/停止、复制、搜索或权限状态。
 
-## 安装
+## 下载与安装
 
-1. 在 PI-Desktop 打开「插件」页面。
+### 1. 下载正确的安装包
+
+点击本页顶部的「直接下载」链接，保存 **`local.pi-sodium-engine-0.1.4.piplug`**。这是导入 PI-Desktop 的插件包，不是 PI-Desktop 主程序安装包；需先安装兼容的 PI-Desktop（当前声明兼容 `0.25.0-beta.2`）。
+
+如果直达链接没有自动下载：
+
+1. 打开[安装包文件页](dist/local.pi-sodium-engine-0.1.4.piplug)（也可从仓库首页依次进入 `dist` → `local.pi-sodium-engine-0.1.4.piplug`）。
+2. 点击文件区域右上方的下载箭头 **Download raw file**；部分 GitHub 界面显示为 **Raw**。不要把 GitHub 网页另存为 HTML。
+3. 确认下载后的文件名以 **`.piplug`** 结尾，不需要解压或改名。如需核验完整性，可与[SHA-256 校验文件](dist/local.pi-sodium-engine-0.1.4.piplug.sha256)对照。
+
+**不要选错文件：**「Code → Download ZIP」和 `Source code (zip/tar.gz)` 是源码；`.patch` 是供开发者重新构建宿主使用的补丁；`.sha256` 只是校验文件。它们都不是插件安装包，不能通过改扩展名来安装。安装本插件不需要 Node、Python、npm 或编译源码。
+
+### 2. 在 PI-Desktop 中安装
+
+1. 打开 PI-Desktop 的「插件」页面。
 2. 打开页面顶部的更多菜单，选择「安装插件包」（英文为 Install plugin package）。
-3. 下载并选择 [local.pi-sodium-engine-0.1.4.piplug](dist/local.pi-sodium-engine-0.1.4.piplug)，可用旁边的 `.sha256` 文件核验完整性。
-4. 审核并允许 renderer.extension 权限，启用插件。该权限允许代码运行在主窗口，属于高风险权限，应只授予可信代码；本包没有网络或文件权限。
+3. 选择刚下载的 **`local.pi-sodium-engine-0.1.4.piplug`**，不是 `.sha256` 或源码 ZIP。
+4. 审核并允许 `renderer.extension` 权限，启用插件。该权限允许代码运行在主窗口，属于高风险权限，应只授予可信代码；本包没有网络或文件权限。
 5. 打开聊天会话，点击输入框左侧或下方的「钠引擎」，可开关优化或开始采样。
 
-也可以通过「加载开发插件」选择本目录。安装包是未签名的本地开发包；不是插件市场发布版本。
+只有开发者才需要下载源码并通过「加载开发插件」选择包含 `manifest.json` 的项目目录。普通用户直接导入 `.piplug` 即可；它是未签名的本地开发包，不是插件市场发布版本。
 
 关闭设置里的「启用优化」会恢复隐藏会话动效。在插件页禁用或卸载会移除按钮、弹层和窄窗预留行，并停止采样。重新加载会沿用已保存的偏好。
 
