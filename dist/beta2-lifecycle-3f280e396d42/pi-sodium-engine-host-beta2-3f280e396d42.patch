@@ -1,0 +1,1859 @@
+diff --git a/apps/desktop/src/features/chat/context-usage/useSessionTiming.ts b/apps/desktop/src/features/chat/context-usage/useSessionTiming.ts
+index 0dc7ee8aea378a1e7fbefae08186755f1a003b40..f0a1e80a888482fd4f01811941cac2ab16180745 100644
+--- a/apps/desktop/src/features/chat/context-usage/useSessionTiming.ts
++++ b/apps/desktop/src/features/chat/context-usage/useSessionTiming.ts
+@@ -1,4 +1,4 @@
+-import { useEffect, useRef, useState } from "react";
++import { useEffect, useLayoutEffect, useRef, useState } from "react";
+ import type {
+   AgentActivity,
+   SessionSummary,
+@@ -58,12 +58,19 @@ export function useSessionTiming({
+   const [historyLoad, setHistoryLoad] = useState<HistoryLoadState>();
+   const [now, setNow] = useState(() => Date.now());
+ 
+-  useEffect(() => {
++  useLayoutEffect(() => {
+     if (!enabled) return;
+-    setNow(Date.now());
+-    const interval = window.setInterval(() => setNow(Date.now()), 1_000);
+-    return () => window.clearInterval(interval);
+-  }, [enabled]);
++    let current = true;
++    const update = () => {
++      if (current) setNow(Date.now());
++    };
++    update();
++    const interval = window.setInterval(update, 1_000);
++    return () => {
++      current = false;
++      window.clearInterval(interval);
++    };
++  }, [enabled, sessionId]);
+ 
+   useEffect(() => {
+     if (!enabled || !sessionId || !hasMoreBefore || messageStart <= 0) return;
+diff --git a/apps/desktop/src/features/chat/transcript/ActivityGroup.tsx b/apps/desktop/src/features/chat/transcript/ActivityGroup.tsx
+index d1b037f2101b916e8c73e1e7e86b4e59166061a3..e7f0efa94b70691b98885a074a006b1201f7f2fe 100644
+--- a/apps/desktop/src/features/chat/transcript/ActivityGroup.tsx
++++ b/apps/desktop/src/features/chat/transcript/ActivityGroup.tsx
+@@ -5,6 +5,7 @@ import { reuseReferences } from "../../../lib/transcript-summary";
+ import { ActivityItems } from "./ActivityItems";
+ import { DisclosureScope, disclosureKey } from "./disclosure";
+ import { ProcessActivityGroup } from "./ProcessActivityGroup";
++import { useTranscriptClock } from "./hooks/useTranscriptClock";
+ import {
+   memo,
+   useContext,
+@@ -281,7 +282,7 @@ export const ActivityGroup = memo(function ActivityGroup({
+   // group does: below a collapsed whole-turn process it stays shut, and
+   // reopening the process restores the card's own choice.
+   const cardShut = hasSubagentTopology && !open;
+-  const [now, setNow] = useState(Date.now);
++  const now = useTranscriptClock(live && hasSubagentTopology && displayMode !== "flat");
+   const [finishedAt, setFinishedAt] = useState<number | null>(null);
+   const wasActiveRef = useRef(live);
+   const timingInputs = useMemo(() => activityTimingInputs(items), [items]);
+@@ -337,10 +338,6 @@ export const ActivityGroup = memo(function ActivityGroup({
+   useEffect(() => {
+     if (wasActiveRef.current && !live) setFinishedAt(Date.now());
+     wasActiveRef.current = live;
+-    if (!live) return;
+-    setNow(Date.now());
+-    const id = window.setInterval(() => setNow(Date.now()), 1000);
+-    return () => window.clearInterval(id);
+   }, [live]);
+ 
+   const renderedItems = <ActivityItems
+@@ -441,18 +438,9 @@ export const ActivityGroup = memo(function ActivityGroup({
+ /** Keep the running turn visible when no more specific runtime phase is known. */
+ export function WorkingIndicator({ startedAt }: { startedAt?: number } = {}) {
+   const { t } = useTranslation();
+-  const [elapsed, setElapsed] = useState(0);
+-  const startedAtRef = useRef(startedAt ?? Date.now());
+-
+-  useEffect(() => {
+-    startedAtRef.current = startedAt ?? Date.now();
+-    const updateElapsed = () => {
+-      setElapsed(Math.floor((Date.now() - startedAtRef.current) / 1000));
+-    };
+-    updateElapsed();
+-    const timer = window.setInterval(updateElapsed, 1000);
+-    return () => window.clearInterval(timer);
+-  }, [startedAt]);
++  const origin = useMemo(() => startedAt ?? Date.now(), [startedAt]);
++  const now = useTranscriptClock(true, startedAt);
++  const elapsed = Math.floor((now - origin) / 1000);
+ 
+   return (
+     <div
+@@ -478,17 +466,11 @@ export function WorkingIndicator({ startedAt }: { startedAt?: number } = {}) {
+ 
+ export function RunActivityIndicator({ activity }: { activity: AgentActivity }) {
+   const { t } = useTranslation();
+-  const [now, setNow] = useState(Date.now);
++  const now = useTranscriptClock(true, activity.since);
+   const retryErrorDetailsId = useId();
+   const retryReasonRef = useRef<HTMLSpanElement | null>(null);
+   const retryPlateRef = useRef<HTMLSpanElement | null>(null);
+ 
+-  useEffect(() => {
+-    setNow(Date.now());
+-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+-    return () => window.clearInterval(timer);
+-  }, [activity.since]);
+-
+   const elapsed = formatToolDuration(
+     Math.max(0, Math.floor((now - activity.since) / 1000)),
+   );
+diff --git a/apps/desktop/src/features/chat/transcript/ChatTranscript.tsx b/apps/desktop/src/features/chat/transcript/ChatTranscript.tsx
+index 1f84da59f01dff2816981ac60c41716d9e2e5185..61bbdd9348a9bb9e052338b4d31e0c17588246bc 100644
+--- a/apps/desktop/src/features/chat/transcript/ChatTranscript.tsx
++++ b/apps/desktop/src/features/chat/transcript/ChatTranscript.tsx
+@@ -33,6 +33,7 @@ import { projectAssistantCommentary } from "../../../lib/assistant-commentary";
+ import { liveHistoryTurnId } from "../../../lib/turn-process";
+ import { useTranscriptScroll } from "./hooks/useTranscriptScroll";
+ import { useTranscriptContinuation } from "../../../hooks/use-transcript-continuation";
++import { TranscriptClockVisibilityContext } from "./hooks/useTranscriptClock";
+ import type { TranscriptSearchTarget } from "../../../lib/transcript-reading";
+ import type { RestoreTranscriptReading } from "../../../hooks/use-transcript-reading-position";
+ import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
+@@ -90,11 +91,13 @@ export const ChatTranscript = memo(function ChatTranscript(
+ ) {
+   const visibleSessionId = props.paneVisible === false ? undefined : props.sessionId;
+   return (
+-    <TranscriptMenuProvider sessionId={visibleSessionId}>
+-      <CompactionDisclosureProvider visibleSessionId={visibleSessionId}>
+-        <TranscriptBody {...props} />
+-      </CompactionDisclosureProvider>
+-    </TranscriptMenuProvider>
++    <TranscriptClockVisibilityContext.Provider value={props.paneVisible !== false}>
++      <TranscriptMenuProvider sessionId={visibleSessionId}>
++        <CompactionDisclosureProvider visibleSessionId={visibleSessionId}>
++          <TranscriptBody {...props} />
++        </CompactionDisclosureProvider>
++      </TranscriptMenuProvider>
++    </TranscriptClockVisibilityContext.Provider>
+   );
+ });
+ 
+diff --git a/apps/desktop/src/features/chat/transcript/ToolRow.tsx b/apps/desktop/src/features/chat/transcript/ToolRow.tsx
+index 38c7dfdb74750922d12755082290b03462eb70b2..ff92b39c4a7bf2f1e60cd14cdfc5f11b2e6fc775 100644
+--- a/apps/desktop/src/features/chat/transcript/ToolRow.tsx
++++ b/apps/desktop/src/features/chat/transcript/ToolRow.tsx
+@@ -2,6 +2,7 @@ import { useChatSessionCapability } from "../../../hooks/use-chat-session-capabi
+ import { SubagentStopButton } from "./SubagentStopButton";
+ import { PlanHistoryCard } from "./PlanHistoryCard";
+ import { planSubmission } from "../../../lib/plan-history";
++import { createToolPresentationBuilder } from "../../../lib/tool-presentation-cache";
+ import { reviewChangeFromMessage } from "../../../lib/workspace-review";
+ import { GeneratedImages } from "./GeneratedImages";
+ import "../../../styles/generated-images.css";
+@@ -10,6 +11,7 @@ import {
+   useCallback,
+   useId,
+   useLayoutEffect,
++  useMemo,
+   useRef,
+ } from "react";
+ import { useTranslation } from "react-i18next";
+@@ -27,7 +29,7 @@ import {
+   getToolSummaryValue,
+ } from "../../../lib/tool-display";
+ import {
+-  buildToolPresentation,
++  type ToolBlock,
+   hasToolDetails,
+   runOutcome,
+   toolResultChips,
+@@ -191,7 +193,8 @@ function HostToolRow({
+     status === "running" ? TOOL_RUNNING_KEYS[action] : TOOL_ACTION_KEYS[action],
+   );
+   const rawName = getToolDisplayName(message.toolName) || t("chat.tool");
+-  const argSummary = getToolSummary(message.toolName, message.toolArgs);
++  const { toolName, toolArgs } = message;
++  const argSummary = useMemo(() => getToolSummary(toolName, toolArgs), [toolName, toolArgs]);
+   const previewTarget = PREVIEWABLE_ACTIONS.has(action)
+     ? getToolPreviewTarget(message.toolArgs, root)
+     : null;
+@@ -228,17 +231,18 @@ function HostToolRow({
+   const nestedReport = delegate?.items.some((item) => item.kind === "answer");
+   // Keep mounted output and its reading position while an ancestor is folded,
+   // but defer formatting hidden streaming updates until it becomes visible.
++  const buildPresentation = useRef<ReturnType<typeof createToolPresentationBuilder> | null>(null);
+   const presentation = useRef<{
+     message: UiMessage;
+     nestedReport: boolean | undefined;
+-    blocks: ReturnType<typeof buildToolPresentation>;
++    blocks: ToolBlock[];
+   } | null>(null);
+   if (variant !== "topology" && open && hasDetails && disclosure.parentVisible &&
+     (presentation.current?.message !== message || presentation.current?.nestedReport !== nestedReport)) {
+     presentation.current = {
+       message,
+       nestedReport,
+-      blocks: buildToolPresentation(message, {
++      blocks: (buildPresentation.current ??= createToolPresentationBuilder())(message, {
+         hideSummaryArg: true,
+         ...(nestedReport ? { hideDelegateReport: true } : {}),
+       }),
+diff --git a/apps/desktop/src/features/chat/transcript/TurnProcess.tsx b/apps/desktop/src/features/chat/transcript/TurnProcess.tsx
+index c9182a64a13cc60824f2989ac646734cfbe81882..4fb2a7fd4bec815b6df961060de2c2cd4c517fd2 100644
+--- a/apps/desktop/src/features/chat/transcript/TurnProcess.tsx
++++ b/apps/desktop/src/features/chat/transcript/TurnProcess.tsx
+@@ -1,4 +1,4 @@
+-import { useContext, useEffect, useId, useMemo, useState, type ReactNode } from "react";
++import { useContext, useId, useMemo, type ReactNode } from "react";
+ import { useTranslation } from "react-i18next";
+ import type { AgentActivity } from "@pi-desktop/shared";
+ import type { AssistantTurnPart } from "../../../lib/assistant-turns";
+@@ -23,6 +23,7 @@ import {
+   type DisclosureScopeValue,
+ } from "./disclosure";
+ import { ScopeContext } from "./disclosure-scope";
++import { useTranscriptClock } from "./hooks/useTranscriptClock";
+ 
+ /**
+  * Live stages that rate their own wording.
+@@ -96,14 +97,8 @@ export function TurnProcess({
+     disclosureKey("turn", turnId),
+   );
+   const detailsId = useId();
+-  const [now, setNow] = useState(Date.now);
++  const now = useTranscriptClock(isActive && visibleSteps > 0);
+   const { startedAt, endedAt } = useMemo(() => turnProcessTiming(turnParts), [turnParts]);
+-  useEffect(() => {
+-    if (!isActive) return;
+-    setNow(Date.now());
+-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+-    return () => window.clearInterval(timer);
+-  }, [isActive]);
+   // Keep the existing row nodes when the preference hides the entire process.
+   const hidden = visibleSteps === 0;
+   const open = disclosure.open && !hidden;
+diff --git a/apps/desktop/src/features/chat/transcript/delegation-node.ts b/apps/desktop/src/features/chat/transcript/delegation-node.ts
+index 3579ffc22e5568294390ce91ab3dfcf59483d89c..5ffa41f5f00613cee604b39e0f309fbf4c527f16 100644
+--- a/apps/desktop/src/features/chat/transcript/delegation-node.ts
++++ b/apps/desktop/src/features/chat/transcript/delegation-node.ts
+@@ -1,4 +1,4 @@
+-import { useEffect, useState } from "react";
++import { useTranscriptClock } from "./hooks/useTranscriptClock";
+ import type { UiMessage } from "@pi-desktop/shared";
+ import {
+   delegationIsCreating,
+@@ -63,13 +63,6 @@ export function useDelegationNode(
+   const creating = outcome === "running" && delegationIsCreating(message);
+   const delegationId = enabled ? recordedDelegationId(message) : undefined;
+   const timing = delegationId === undefined ? undefined : timings?.get(delegationId);
+-  const [now, setNow] = useState(Date.now);
+-  useEffect(() => {
+-    if (outcome !== "running") return;
+-    setNow(Date.now());
+-    const id = window.setInterval(() => setNow(Date.now()), 1000);
+-    return () => window.clearInterval(id);
+-  }, [outcome]);
+   // While a delegation is still being created it has no `startedAt` in the
+   // result, so the elapsed clock ticks from the call's own timestamp instead
+   // of waiting for the Task handle — the node never reads as stalled.
+@@ -78,6 +71,7 @@ export function useDelegationNode(
+     : creating && message.createdAt
+       ? Date.parse(message.createdAt) || undefined
+       : undefined;
++  const now = useTranscriptClock(outcome === "running", startedAt);
+   const durationMs = startedAt !== undefined
+     ? Math.max(0, (timing?.completedAt ?? (outcome === "running" ? now : startedAt)) - startedAt)
+     : message.toolDurationMs;
+diff --git a/apps/desktop/src/features/chat/transcript/hooks/useTranscriptClock.ts b/apps/desktop/src/features/chat/transcript/hooks/useTranscriptClock.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..09783e8eaff03fc481e8f6e4b74f85e4f8c140f1
+--- /dev/null
++++ b/apps/desktop/src/features/chat/transcript/hooks/useTranscriptClock.ts
+@@ -0,0 +1,28 @@
++import { createContext, useContext, useLayoutEffect, useState } from "react";
++import { ScopeContext } from "../disclosure-scope";
++
++// Pane visibility must not close disclosures or unmount their retained contents.
++export const TranscriptClockVisibilityContext = createContext(true);
++
++/** A display clock only; runtime events and recorded completion times never depend on it. */
++export function useTranscriptClock(active = true, resetKey?: number) {
++  const paneVisible = useContext(TranscriptClockVisibilityContext);
++  const { visible: parentVisible } = useContext(ScopeContext);
++  const ticking = active && paneVisible && parentVisible;
++  const [now, setNow] = useState(Date.now);
++  useLayoutEffect(() => {
++    if (!ticking) return;
++    let current = true;
++    const update = () => {
++      if (current) setNow(Date.now());
++    };
++    // Reveal the current elapsed time before paint, without resetting its origin.
++    update();
++    const timer = window.setInterval(update, 1000);
++    return () => {
++      current = false;
++      window.clearInterval(timer);
++    };
++  }, [ticking, resetKey]);
++  return now;
++}
+diff --git a/apps/desktop/src/lib/tool-presentation-cache.ts b/apps/desktop/src/lib/tool-presentation-cache.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7180785cb1e156512dfc54d6b2f2051c6448c521
+--- /dev/null
++++ b/apps/desktop/src/lib/tool-presentation-cache.ts
+@@ -0,0 +1,17 @@
++import { buildToolArgumentBlocks, buildToolPresentation, type ToolBlock } from "./tool-presentation";
++
++/** Renderer-owned IPC snapshots are immutable; replace toolArgs when its content changes.
++ * One mounted row retains only its current argument projection, released with the row. */
++export function createToolPresentationBuilder(): typeof buildToolPresentation {
++  let cached: { args: Record<string, unknown>; summaryKey: string | null; blocks: ToolBlock[] } | undefined;
++  const argumentsFor = (args: Record<string, unknown>, summaryKey: string | null) => {
++    if (cached?.args !== args || cached.summaryKey !== summaryKey) {
++      cached = { args, summaryKey, blocks: buildToolArgumentBlocks(args, summaryKey) };
++    }
++    return cached.blocks;
++  };
++  return (message, options = {}) => {
++    if (cached?.args !== message.toolArgs) cached = undefined;
++    return buildToolPresentation(message, options, argumentsFor);
++  };
++}
+diff --git a/apps/desktop/src/lib/tool-presentation.ts b/apps/desktop/src/lib/tool-presentation.ts
+index 8d88b0ef9454c6a1d2a7bd51415154093211be10..283a1ad947b9c651cbb8f5b0b3f83172d5dacd84 100644
+--- a/apps/desktop/src/lib/tool-presentation.ts
++++ b/apps/desktop/src/lib/tool-presentation.ts
+@@ -734,6 +734,7 @@ function resultBlocks(
+ export function buildToolPresentation(
+   message: ToolPresentationMessage,
+   options: ToolPresentationOptions = {},
++  argumentsFor = buildToolArgumentBlocks,
+ ): ToolBlock[] {
+   if (isAskToolName(message.toolName)) {
+     const askToolBlock = askToolResultBlock(message);
+@@ -770,9 +771,11 @@ export function buildToolPresentation(
+   const summaryKey = options.hideSummaryArg
+     ? getToolSummaryKey(message.toolName, args)
+     : null;
+-  const remaining = Object.fromEntries(
+-    Object.entries(args).filter(([key]) => key !== summaryKey),
+-  );
+-  if (Object.keys(remaining).length === 0) return blocks;
+-  return [...blocks, ...recordBlocks(remaining, "input")];
++  return [...blocks, ...argumentsFor(args, summaryKey)];
++}
++
++/** Input projection is independent of the changing result and status. */
++export function buildToolArgumentBlocks(args: Record<string, unknown>, summaryKey: string | null): ToolBlock[] {
++  const remaining = Object.fromEntries(Object.entries(args).filter(([key]) => key !== summaryKey));
++  return recordBlocks(remaining, "input");
+ }
+diff --git a/apps/desktop/test/tool-presentation-cache.test.mjs b/apps/desktop/test/tool-presentation-cache.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f7cd9d3a2dcce211ccefe32a702e07e451cc5fbc
+--- /dev/null
++++ b/apps/desktop/test/tool-presentation-cache.test.mjs
+@@ -0,0 +1,158 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { register } from "node:module";
++register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
++const { buildToolPresentation } = await import(
++  "../src/lib/tool-presentation.ts"
++);
++const { createToolPresentationBuilder } = await import(
++  "../src/lib/tool-presentation-cache.ts"
++);
++const input = (blocks) => blocks.filter((block) => block.role === "input");
++
++test("IPC-owned args cannot share provider mutations, and replacement snapshots invalidate", () => {
++  const providerArgs = { request: { text: "first" } };
++  const rendererArgs = structuredClone(providerArgs);
++  Object.freeze(rendererArgs.request);
++  Object.freeze(rendererArgs);
++  const build = createToolPresentationBuilder();
++  const message = {
++    toolName: "custom",
++    toolArgs: rendererArgs,
++    toolResult: "running",
++  };
++  const first = build(message);
++  providerArgs.request.text = "second";
++  assert.deepEqual(
++    build({ ...message, toolResult: "next" }).filter((b) => b.role === "input"),
++    input(first),
++  );
++  assert.throws(() => {
++    rendererArgs.request.text = "illegal mutation";
++  }, TypeError);
++  const replacement = { ...message, toolArgs: structuredClone(providerArgs) };
++  assert.deepEqual(build(replacement), buildToolPresentation(replacement));
++  assert.ok(JSON.stringify(input(build(replacement))).includes("second"));
++});
++
++test("live results reuse stable argument blocks while every result stays current", () => {
++  const build = createToolPresentationBuilder();
++  const args = {
++    request: {
++      records: Array.from({ length: 300 }, (_, id) => ({
++        id,
++        text: "中文 output ".repeat(20),
++      })),
++    },
++  };
++  const make = (progress) => ({
++    toolName: "plugin:report",
++    toolArgs: args,
++    toolResult: { details: { progress } },
++  });
++  const first = build(make(0), { hideSummaryArg: true });
++  for (let progress = 1; progress < 15; progress++) {
++    const message = make(progress);
++    const next = build(message, { hideSummaryArg: true });
++    assert.deepEqual(
++      next,
++      buildToolPresentation(message, { hideSummaryArg: true }),
++    );
++    assert.equal(
++      input(next)[0],
++      input(first)[0],
++      "unchanged argument projection must be reusable",
++    );
++  }
++});
++
++test("replacement args, summary options, tool names and old snapshots never return stale input", () => {
++  const build = createToolPresentationBuilder();
++  const args = { path: "a.ts", request: { nested: "one" } };
++  const message = { toolName: "custom", toolArgs: args, toolResult: "running" };
++  const cases = [
++    [message, {}],
++    [
++      { ...message, toolArgs: { path: "b.ts", request: { nested: "two" } } },
++      {},
++    ],
++    [
++      {
++        ...message,
++        toolName: "Read",
++        toolResult: { details: { error: "denied" } },
++      },
++      { hideSummaryArg: true },
++    ],
++    [
++      {
++        ...message,
++        toolName: "Read",
++        toolResult: { details: { error: "denied" } },
++      },
++      {},
++    ],
++    [
++      {
++        ...message,
++        toolName: "Bash",
++        toolArgs: { command: "true" },
++        toolResult: { details: { stdout: "", output: "stale" } },
++      },
++      { hideSummaryArg: true },
++    ],
++    [
++      {
++        ...message,
++        toolStatus: "error",
++        toolResult: { details: { error: "failed", code: "E_TOOL" } },
++      },
++      {},
++    ],
++    [{ ...message, toolArgs: null, toolResult: undefined }, {}],
++    [message, { hideDelegateReport: true }],
++    [
++      {
++        ...message,
++        toolArgs: { config: { text: "closing" } },
++        toolStatus: "success",
++      },
++      {},
++    ],
++  ];
++  for (const [row, options] of cases)
++    assert.deepEqual(build(row, options), buildToolPresentation(row, options));
++});
++
++test("builders own one row's current args and preserve stringify fallback behavior", () => {
++  const a = createToolPresentationBuilder(),
++    b = createToolPresentationBuilder();
++  const circular = {};
++  circular.self = circular;
++  for (const args of [
++    { nested: circular },
++    { nested: { huge: 12n } },
++    { nested: [] },
++  ]) {
++    const message = { toolName: "unknown", toolArgs: args, toolResult: "ok" };
++    assert.deepEqual(a(message), buildToolPresentation(message));
++    assert.deepEqual(a(message), b(message));
++  }
++  const message = {
++    toolName: "custom",
++    toolArgs: { nested: { value: "one" } },
++    toolResult: "ok",
++  };
++  const first = a(message);
++  assert.notEqual(
++    input(first)[0],
++    input(b(message))[0],
++    "row builders cannot share their cache",
++  );
++  a({ ...message, toolArgs: undefined });
++  assert.notEqual(
++    input(first)[0],
++    input(a(message))[0],
++    "replacing args releases the previous projection",
++  );
++});
+diff --git a/docs/spec/04-ux/08-component-spec.md b/docs/spec/04-ux/08-component-spec.md
+index 15b30888b290f3e07a0bccc22cc85148fa3f0888..d29c3992cc3ae23cc04cfe20372268b0826da787 100644
+--- a/docs/spec/04-ux/08-component-spec.md
++++ b/docs/spec/04-ux/08-component-spec.md
+@@ -196,6 +196,14 @@ Outer frame that positions Topbar, Sidebar, MainChat, and WorkPanel. Owns resize
+   cached rows. Explicit search retains its separate manual paging behavior.
+   Explicit disclosure choices and the mounted-window budget survive eviction;
+   bookmarks do not persist across renderer/app restarts.
++- Transcript elapsed-time displays stop their one-second React updates while the
++  owning pane or ancestor disclosure is hidden. Their clock is separate from
++  disclosure choices and retained DOM: revealing a running display recomputes
++  elapsed time from its original timestamp before paint. Completion timestamps,
++  runtime events, background agents, permissions and persistence remain live.
++  A collapsed header that still displays elapsed time keeps updating; a hidden
++  header or a branch without an elapsed display owns no interval. Unmounting
++  releases the interval, and obsolete callbacks cannot update a replacement.
+ - A pane renders the store's live `messages` while its session is the active one
+   and its retained snapshot otherwise, so no pane can show another session's rows.
+   While a session is running, or still holds live rows the durable page has
+diff --git a/docs/spec/06-delivery/e2e/conversation.md b/docs/spec/06-delivery/e2e/conversation.md
+index 37d4d670160635cceb75bc1dcd321e9c03d9250e..8d3c2055e41e80974c80e9a256f2dd02e2fbc47f 100644
+--- a/docs/spec/06-delivery/e2e/conversation.md
++++ b/docs/spec/06-delivery/e2e/conversation.md
+@@ -2861,6 +2861,28 @@ must keep splitting are covered by `markdown-blocks.test.mjs`.
+   `node scripts/e2e-transcript-reading-position.mjs` (isolated React/Electron,
+   fixture IPC); live UI scenario Draft.
+ 
++## E2E-CHAT-display-clocks: Retained displays stop ticking without stopping work
++
++- **Preconditions**: An isolated renderer mounts running process, activity,
++  delegation, Working and retry indicators with controlled wall time and timers.
++- **Steps**: Advance visible time; hide the owning pane; advance time and deliver
++  status/result changes; reveal it; repeat rapid hide/reveal, ancestor collapse,
++  running-identity replacement, hidden completion and unmount. Collapse a process
++  while its duration header remains visible. Repeat normal and reduced motion.
++- **Expected**: Invisible elapsed displays own no periodic callbacks. The first
++  revealed paint uses the original start and current wall time; retry countdowns
++  and recorded completion times stay correct. Visible collapsed headers continue
++  ticking. Disclosure choices and retained DOM survive; obsolete callbacks do not
++  revive timers. Runtime messages and terminal states still arrive while hidden;
++  the display gate cannot cancel an agent or a save. Existing motion is preserved.
++- **Automation**: `node scripts/e2e-transcript-clock.mjs` (isolated production
++  React/Electron component comparison; no live provider or installed application).
++  `node scripts/e2e-tool-presentation-cache.mjs` compares normal and reduced
++  disclosure motion. Both default to the locked `3f280e396d42` beta.2 baseline;
++  set `SODIUM_BASE` explicitly when comparing another source revision.
++- **Specs linked**: `04-ux/08-component-spec.md` §1.6, ADR 0137, ADR 0149.
++- **Acceptance**: C (sessions), Quality.
++
+ ## E2E-071h: Reopening a session while its response is streaming
+ 
+ - **Preconditions**: Session A has a completed transcript and is producing a
+diff --git a/scripts/benchmark-tool-presentation.mjs b/scripts/benchmark-tool-presentation.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e7fd52a970873713e0cccfc876d9b577ba74795
+--- /dev/null
++++ b/scripts/benchmark-tool-presentation.mjs
+@@ -0,0 +1,87 @@
++import assert from "node:assert/strict";
++import { register } from "node:module";
++import { performance } from "node:perf_hooks";
++import { resolve } from "node:path";
++import { writeFile } from "node:fs/promises";
++register(
++  new URL("../apps/desktop/test/helpers/ts-import-hooks.mjs", import.meta.url),
++);
++const module = {
++  ...(await import("../apps/desktop/src/lib/tool-presentation.ts")),
++  ...(await import("../apps/desktop/src/lib/tool-presentation-cache.ts")),
++};
++const args = {
++  request: {
++    paths: Array.from({ length: 1600 }, (_, i) => ({
++      path: "src/module-" + i + ".ts",
++      instruction: "Check types and preserve behavior. ".repeat(4),
++    })),
++  },
++};
++const updates = Array.from({ length: 120 }, (_, index) => ({
++  role: "tool",
++  toolName: "plugin:synthetic:stream",
++  toolArgs: args,
++  toolStatus: "running",
++  toolResult: {
++    details: { progress: index, output: "Synthetic live result " + index },
++  },
++}));
++function run(build) {
++  const times = [];
++  let last;
++  for (const message of updates) {
++    const start = performance.now();
++    last = build(message, { hideSummaryArg: true });
++    times.push(performance.now() - start);
++  }
++  return {
++    totalMs: times.reduce((a, b) => a + b, 0),
++    p95Ms: [...times].sort((a, b) => a - b)[Math.ceil(times.length * 0.95) - 1],
++    last,
++  };
++}
++const baseline = [],
++  optimized = [];
++// Warm both implementations, then alternate order to reduce tiering/order bias.
++run(module.buildToolPresentation);
++if (module.createToolPresentationBuilder)
++  run(module.createToolPresentationBuilder());
++for (let index = 0; index < 5; index++) {
++  const before = () => baseline.push(run(module.buildToolPresentation));
++  const after = () => {
++    if (module.createToolPresentationBuilder)
++      optimized.push(run(module.createToolPresentationBuilder()));
++  };
++  if (index % 2) {
++    after();
++    before();
++  } else {
++    before();
++    after();
++  }
++  if (optimized[index])
++    assert.deepEqual(optimized[index].last, baseline[index].last);
++}
++const summarize = (results) =>
++  results.length > 0
++    ? {
++        medianTotalMs: results.map((v) => v.totalMs).sort((a, b) => a - b)[2],
++        medianP95Ms: results.map((v) => v.p95Ms).sort((a, b) => a - b)[2],
++      }
++    : null;
++const report = {
++  scope:
++    "pure tool-presentation compute; synthetic immutable IPC-shaped messages, not app FPS",
++  toolArgsJsonCodeUnits: JSON.stringify(args).length,
++  updates: updates.length,
++  rounds: 5,
++  baseline: summarize(baseline),
++  optimized: summarize(optimized),
++};
++console.log(JSON.stringify(report, null, 2));
++if (process.argv[2])
++  await writeFile(
++    resolve(process.argv[2]),
++    JSON.stringify(report, null, 2) + "\n",
++  );
+diff --git a/scripts/e2e-tool-presentation-cache.mjs b/scripts/e2e-tool-presentation-cache.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..3341073a2ff83e1bed650e2ad2a82c35ad3d891e
+--- /dev/null
++++ b/scripts/e2e-tool-presentation-cache.mjs
+@@ -0,0 +1,243 @@
++import assert from "node:assert/strict";
++import { build } from "esbuild";
++import { mkdtemp, readFile, writeFile, cp, rm } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import { join, relative } from "node:path";
++import { spawn, execFileSync } from "node:child_process";
++import { repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
++const root = repositoryRoot();
++const base =
++  process.env.SODIUM_BASE || "3f280e396d42f2a287201e0ee377dc89f6f80530";
++const { electronBinary } = resolveElectronBinary(root);
++const temp = await mkdtemp(join(tmpdir(), "pi-sodium-tool-"));
++let child;
++try {
++  for (const baseline of [true, false]) {
++    await build({
++      entryPoints: [join(root, "scripts/e2e/tool-presentation-cache.tsx")],
++      outfile: join(temp, baseline ? "baseline.js" : "renderer.js"),
++      bundle: true,
++      format: "iife",
++      platform: "browser",
++      jsx: "automatic",
++      define: {
++        "process.env.NODE_ENV": '"production"',
++        "import.meta.env": '{"DEV":false,"MODE":"production"}',
++      },
++      loader: { ".css": "empty" },
++      alias: {
++        "@pi-desktop/i18n": join(root, "packages/i18n/src/index.ts"),
++        "@pi-desktop/shared/protocol": join(root, "packages/shared/src/protocol.ts"),
++        "@pi-desktop/shared": join(root, "packages/shared/src/index.ts"),
++        react: join(root, "apps/desktop/node_modules/react"),
++        "react-dom": join(root, "apps/desktop/node_modules/react-dom"),
++      },
++      nodePaths: [join(root, "apps/desktop/node_modules")],
++      plugins: [
++        {
++          name: "baseline-and-projection-count",
++          setup(build) {
++            build.onLoad(
++              {
++                filter:
++                  /(?:tool-presentation[.]ts|tool-display[.]ts|ToolRow[.]tsx)$/,
++              },
++              async ({ path }) => {
++                if (baseline)
++                  return {
++                    contents: execFileSync(
++                      "git",
++                      [
++                        "show",
++                        base + ":" + relative(root, path).replaceAll("\\", "/"),
++                      ],
++                      { cwd: root, encoding: "utf8" },
++                    ),
++                    loader: path.endsWith("tsx") ? "tsx" : "ts",
++                  };
++                if (path.endsWith("ToolRow.tsx")) return;
++                const source = await readFile(path, "utf8");
++                const summary = path.endsWith("tool-display.ts");
++                const marker = summary
++                  ? "function getToolSummary(toolName: string | undefined, args: unknown) {"
++                  : "function buildToolArgumentBlocks(args: Record<string, unknown>, summaryKey: string | null): ToolBlock[] {";
++                const counter = summary
++                  ? "__summaryBuilds"
++                  : "__argumentBuilds";
++                assert.equal(source.split(marker).length, 2);
++                return {
++                  contents: source.replace(
++                    marker,
++                    marker +
++                      `
++                    globalThis.${counter} = (globalThis.${counter} ?? 0) + 1;`,
++                  ),
++                  loader: "ts",
++                };
++              },
++            );
++          },
++        },
++      ],
++    });
++  }
++  // Compare tracked motion styles independently of checkout line endings.
++  for (const file of ["messages.css", "responsive.css", "chat-shell.css"]) {
++    const path = "apps/desktop/src/styles/" + file;
++    const before = execFileSync("git", ["show", base + ":" + path], {
++      cwd: root,
++      encoding: "utf8",
++    });
++    const current = await readFile(join(root, path), "utf8");
++    assert.equal(
++      current.replaceAll("\r\n", "\n"),
++      before,
++      "motion stylesheet changed: " + file,
++    );
++  }
++  const renderer = join(root, "apps/desktop/out/renderer");
++  const html = await readFile(join(renderer, "index.html"), "utf8");
++  const css = [...html.matchAll(/href="([^" ]+[.]css)"/g)].map(
++    (match) => match[1],
++  );
++  assert.ok(css.length);
++  await cp(join(renderer, "assets"), join(temp, "assets"), { recursive: true });
++  for (const baseline of [true, false])
++    await writeFile(
++      join(temp, baseline ? "baseline.html" : "index.html"),
++      '<!doctype html><meta charset="utf-8"><title>pi Sodium real component probe</title>' +
++        css
++          .map((path) => '<link rel="stylesheet" href="' + path + '">')
++          .join("") +
++        '<script src="' +
++        (baseline ? "baseline.js" : "renderer.js") +
++        '"></script>',
++    );
++  const main = async () => {
++    const { app, BrowserWindow } = require("electron");
++    const path = require("node:path");
++    app.setPath("userData", path.join(__dirname, "profile"));
++    await app.whenReady();
++    const motions = {};
++    let component;
++    const window = new BrowserWindow({
++      show: false,
++      webPreferences: {
++        sandbox: true,
++        contextIsolation: true,
++        nodeIntegration: false,
++        backgroundThrottling: false,
++      },
++    });
++    window.webContents.on("console-message", (event) => {
++      if (event.message) process.stderr.write(event.message + "\n");
++    });
++    window.webContents.debugger.attach("1.3");
++    try {
++      for (const baseline of [true, false])
++        for (const reduced of [false, true]) {
++          process.stderr.write(
++            "phase " +
++              (baseline ? "baseline" : "candidate") +
++              " reduced=" +
++              reduced +
++              " start\n",
++          );
++          {
++            await window.loadFile(
++              path.join(__dirname, baseline ? "baseline.html" : "index.html"),
++            );
++            process.stderr.write("page loaded\n");
++            await window.webContents.debugger.sendCommand(
++              "Emulation.setEmulatedMedia",
++              {
++                features: [
++                  {
++                    name: "prefers-reduced-motion",
++                    value: reduced ? "reduce" : "no-preference",
++                  },
++                ],
++              },
++            );
++            process.stderr.write("media configured\n");
++            motions[
++              (baseline ? "baseline" : "candidate") +
++                (reduced ? "Reduced" : "Normal")
++            ] = await window.webContents.executeJavaScript(
++              "globalThis.toolPresentationMotionProbe()",
++            );
++            if (!baseline && !reduced)
++              component = await window.webContents.executeJavaScript(
++                "globalThis.toolPresentationCacheProbe()",
++              );
++            process.stderr.write("phase complete\n");
++          }
++        }
++      process.stdout.write(
++        "SODIUM_TOOL_CACHE " +
++          JSON.stringify({ ok: true, component, motions }) +
++          "\n",
++        () => app.exit(0),
++      );
++    } catch (error) {
++      process.stdout.write(
++        "SODIUM_TOOL_CACHE " +
++          JSON.stringify({ ok: false, error: String(error.stack || error) }) +
++          "\n",
++        () => app.exit(1),
++      );
++    }
++  };
++  await writeFile(join(temp, "main.cjs"), "(" + main.toString() + ")()");
++  const env = { ...process.env };
++  delete env.ELECTRON_RUN_AS_NODE;
++  child = spawn(electronBinary, [join(temp, "main.cjs")], {
++    env,
++    stdio: ["ignore", "pipe", "pipe"],
++  });
++  let output = "";
++  child.stdout.on("data", (data) => (output += data));
++  child.stderr.on("data", (data) => (output += data));
++  const status = await new Promise((resolve, reject) => {
++    const timer = setTimeout(() => {
++      child.kill();
++      reject(Error("Tool cache component deadline exceeded: " + output));
++    }, 45000);
++    child.once("error", (error) => {
++      clearTimeout(timer);
++      reject(error);
++    });
++    child.once("exit", (code) => {
++      clearTimeout(timer);
++      resolve(code);
++    });
++  });
++  const line = output
++    .split(/\r?\n/)
++    .find((line) => line.startsWith("SODIUM_TOOL_CACHE "));
++  assert.ok(line, output);
++  const report = JSON.parse(line.slice("SODIUM_TOOL_CACHE ".length));
++  console.log(JSON.stringify(report, null, 2));
++  assert.equal(status, 0);
++  assert.equal(report.ok, true);
++  assert.deepEqual(
++    report.motions.candidateNormal,
++    report.motions.baselineNormal,
++    "normal motion differs from locked baseline",
++  );
++  assert.deepEqual(
++    report.motions.candidateReduced,
++    report.motions.baselineReduced,
++    "reduced motion differs from locked baseline",
++  );
++  if (process.argv[2])
++    await writeFile(process.argv[2], JSON.stringify(report, null, 2) + "\n");
++} finally {
++  if (child && child.exitCode === null) child.kill();
++  await rm(temp, {
++    recursive: true,
++    force: true,
++    maxRetries: 5,
++    retryDelay: 100,
++  });
++}
+diff --git a/scripts/e2e-transcript-clock.mjs b/scripts/e2e-transcript-clock.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae5107dde9654497787955b70c72df5529f0c5aa
+--- /dev/null
++++ b/scripts/e2e-transcript-clock.mjs
+@@ -0,0 +1,115 @@
++import assert from "node:assert/strict";
++import { build } from "esbuild";
++import { mkdtemp, readFile, writeFile, cp, rm, access, mkdir } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import { dirname, join, relative } from "node:path";
++import { spawn, execFileSync } from "node:child_process";
++import { repositoryRoot, resolveElectronBinary } from "./e2e/boot.mjs";
++
++const root = repositoryRoot();
++const base = process.env.SODIUM_BASE || "3f280e396d42f2a287201e0ee377dc89f6f80530";
++const baselineOnly = process.argv.includes("--baseline-only");
++const outputIndex = process.argv.indexOf("--output");
++const output = outputIndex < 0 ? undefined : process.argv[outputIndex + 1];
++assert.ok(outputIndex < 0 || output, "--output requires a path");
++const { electronBinary } = resolveElectronBinary(root);
++const temp = await mkdtemp(join(tmpdir(), "pi-sodium-clock-"));
++const modes = baselineOnly ? [true] : [true, false];
++let child;
++try {
++  for (const baseline of modes) {
++    await build({
++      entryPoints: [join(root, "scripts/e2e/transcript-clock.tsx")],
++      outfile: join(temp, baseline ? "baseline.js" : "candidate.js"),
++      bundle: true, format: "iife", platform: "browser", jsx: "automatic",
++      define: { "process.env.NODE_ENV": '"production"', "import.meta.env": '{"DEV":false,"MODE":"production"}' },
++      loader: { ".css": "empty" },
++      alias: {
++        "@pi-desktop/i18n": join(root, "packages/i18n/src/index.ts"),
++        "@pi-desktop/shared/protocol": join(root, "packages/shared/src/protocol.ts"),
++        "@pi-desktop/shared": join(root, "packages/shared/src/index.ts"),
++        react: join(root, "apps/desktop/node_modules/react"),
++        "react-dom": join(root, "apps/desktop/node_modules/react-dom"),
++      },
++      nodePaths: [join(root, "apps/desktop/node_modules")],
++      plugins: [{ name: "clock-baseline", setup(build) {
++        build.onResolve({ filter: /^transcript-clock-test-context$/ }, () => ({ path: "clock-context", namespace: "fixture" }));
++        build.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
++          contents: baseline
++            ? 'import { createContext } from "react"; export const TranscriptClockVisibilityContext = createContext(true);'
++            : 'export { TranscriptClockVisibilityContext } from "./apps/desktop/src/features/chat/transcript/hooks/useTranscriptClock";',
++          resolveDir: root, loader: "ts",
++        }));
++        if (baseline) build.onLoad({ filter: /apps[/\\]desktop[/\\]src[/\\].*[.](ts|tsx)$/ }, ({ path }) => ({
++          contents: execFileSync("git", ["show", base + ":" + relative(root, path).replaceAll("\\", "/")], { cwd: root, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }),
++          loader: path.endsWith("tsx") ? "tsx" : "ts",
++          resolveDir: join(path, ".."),
++        }));
++      } }],
++    });
++  }
++  for (const file of ["sessions.css", "overlays.css", "messages.css", "responsive.css", "chat-shell.css"]) {
++    const path = "apps/desktop/src/styles/" + file;
++    const before = execFileSync("git", ["show", base + ":" + path], { cwd: root, encoding: "utf8" });
++    const current = await readFile(join(root, path), "utf8");
++    assert.equal(current.replaceAll("\r\n", "\n"), before, "motion stylesheet changed: " + file);
++  }
++  const renderer = process.env.SODIUM_CSS_ROOT || join(root, "apps/desktop/out/renderer");
++  await access(join(renderer, "index.html"));
++  const html = await readFile(join(renderer, "index.html"), "utf8");
++  const css = [...html.matchAll(/href="([^" ]+[.]css)"/g)].map((match) => match[1]);
++  assert.ok(css.length, "production CSS is required");
++  await cp(join(renderer, "assets"), join(temp, "assets"), { recursive: true });
++  // Observe real production React root commits without changing product code.
++  const observer = '<script>globalThis.__clockCommitCount=0;globalThis.__REACT_DEVTOOLS_GLOBAL_HOOK__={supportsFiber:true,inject(){return 1},onCommitFiberRoot(){globalThis.__clockCommitCount++},onCommitFiberUnmount(){},checkDCE(){}};</script>';
++  for (const baseline of modes) await writeFile(join(temp, baseline ? "baseline.html" : "candidate.html"),
++    '<!doctype html><meta charset="utf-8"><title>Transcript display clock fixture</title>' +
++      css.map((path) => '<link rel="stylesheet" href="' + path + '">').join("") + observer +
++      '<script src="' + (baseline ? "baseline.js" : "candidate.js") + '"></script>');
++  const main = async () => {
++    const { app, BrowserWindow } = require("electron");
++    const path = require("node:path");
++    app.setPath("userData", path.join(__dirname, "profile"));
++    await app.whenReady();
++    const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
++    window.webContents.on("console-message", (event) => { if (event.message) process.stderr.write(event.message + "\n"); });
++    const results = [];
++    try {
++      for (const baseline of globalThis.fixtureModes) {
++        await window.loadFile(path.join(__dirname, baseline ? "baseline.html" : "candidate.html"));
++        results.push(await window.webContents.executeJavaScript("globalThis.transcriptClockProbe(" + baseline + ")"));
++      }
++      process.stdout.write("CLOCK_RESULT " + JSON.stringify(results) + "\n");
++      app.exit(results.every((result) => result.ok) ? 0 : 1);
++    } catch (error) { process.stderr.write(String(error.stack || error) + "\n"); app.exit(1); }
++  };
++  await writeFile(join(temp, "main.cjs"), "globalThis.fixtureModes=" + JSON.stringify(modes) + ";(" + main.toString() + ")();");
++  const result = await new Promise((resolve, reject) => {
++    const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
++    child = spawn(electronBinary, [join(temp, "main.cjs")], { cwd: root, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
++    let stdout = ""; let stderr = "";
++    const timeout = setTimeout(() => { child.kill(); reject(new Error("Clock fixture timed out\n" + stderr)); }, 60_000);
++    child.stdout.on("data", (chunk) => { stdout += chunk; });
++    child.stderr.on("data", (chunk) => { stderr += chunk; });
++    child.once("error", (error) => { clearTimeout(timeout); reject(error); });
++    child.once("exit", (code) => { clearTimeout(timeout); resolve({ code, stdout, stderr }); });
++  });
++  const line = result.stdout.split(/\r?\n/).find((value) => value.startsWith("CLOCK_RESULT "));
++  assert.ok(line, "Electron fixture did not return results: " + result.stderr);
++  const results = JSON.parse(line.slice("CLOCK_RESULT ".length));
++  const report = JSON.stringify({ base, cssRoot: renderer, results }, null, 2);
++  console.log(report);
++  if (output) {
++    await mkdir(dirname(output), { recursive: true });
++    await writeFile(output, report + "\n");
++  }
++  assert.equal(result.code, 0, result.stderr);
++  assert.ok(results.every((value) => value.ok), "clock lifecycle assertion failed");
++  if (!baselineOnly) {
++    assert.deepEqual(results[0].measurements.motion, results[1].measurements.motion, "finite and infinite production motion styles changed");
++    assert.deepEqual(results[0].measurements.disclosureMotion, results[1].measurements.disclosureMotion, "disclosure reversal or caret transition changed");
++  }
++} finally {
++  if (child && child.exitCode === null) child.kill();
++  await rm(temp, { recursive: true, force: true });
++}
+diff --git a/scripts/e2e/tool-presentation-cache.tsx b/scripts/e2e/tool-presentation-cache.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..53804a6f8681fd2f34d3262bf4c063c6318d9979
+--- /dev/null
++++ b/scripts/e2e/tool-presentation-cache.tsx
+@@ -0,0 +1,350 @@
++import { createRoot } from "react-dom/client";
++import { flushSync } from "react-dom";
++import { createInstance } from "i18next";
++import { I18nextProvider } from "react-i18next";
++import { en } from "@pi-desktop/i18n";
++import { ToolRow } from "../../apps/desktop/src/features/chat/transcript/ToolRow";
++import { ActivityGroup } from "../../apps/desktop/src/features/chat/transcript/ActivityGroup";
++import { ScopeContext } from "../../apps/desktop/src/features/chat/transcript/disclosure-scope";
++import { TranscriptDisclosureProvider } from "../../apps/desktop/src/features/chat/transcript/disclosure";
++import { useAppStore } from "../../apps/desktop/src/stores/app-store";
++import type { UiMessage } from "@pi-desktop/shared";
++
++declare global {
++  var toolPresentationCacheProbe: () => Promise<unknown>;
++  var toolPresentationMotionProbe: () => Promise<unknown>;
++  var __argumentBuilds: number;
++  var __summaryBuilds: number;
++}
++const frame = () =>
++  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
++globalThis.toolPresentationCacheProbe = async () => {
++  globalThis.__argumentBuilds = 0;
++  globalThis.__summaryBuilds = 0;
++  const checks: string[] = [];
++  const check = (value: unknown, name: string) => {
++    if (!value) throw Error(name);
++    checks.push(name);
++  };
++  const i18n = createInstance();
++  await i18n.init({
++    lng: "en",
++    resources: { en: { translation: en } },
++    interpolation: { escapeValue: false },
++  });
++  const initial = useAppStore.getState();
++  useAppStore.setState({
++    activeSessionId: "sodium-component-fixture",
++    page: "chat",
++  });
++  const host = document.createElement("div");
++  host.className = "session-pane";
++  host.style.cssText =
++    "padding:24px;width:860px;max-height:720px;overflow:auto";
++  document.body.append(host);
++  const errors: unknown[] = [];
++  let root = createRoot(host, {
++    onUncaughtError: (error) => errors.push(error),
++  });
++  let visible = true;
++  let message: UiMessage = {
++    id: "sodium-tool",
++    role: "tool",
++    createdAt: "2026-12-09T00:00:00Z",
++    content: "",
++    toolName: "plugin:synthetic:stream",
++    toolStatus: "running",
++    toolArgs: {
++      request: {
++        entries: Array.from({ length: 1600 }, (_, id) => ({
++          id,
++          text: "Synthetic input 中文 ".repeat(8),
++        })),
++      },
++    },
++    toolResult: { details: { progress: 0 } },
++  };
++  const render = () =>
++    flushSync(() =>
++      root.render(
++        <I18nextProvider i18n={i18n}>
++          <TranscriptDisclosureProvider>
++            <ScopeContext.Provider
++              value={{ visible, claim: () => {}, reveal: () => {} }}
++            >
++              <ToolRow message={message} />
++            </ScopeContext.Provider>
++          </TranscriptDisclosureProvider>
++        </I18nextProvider>,
++      ),
++    );
++  const click = (node: Element | null) => {
++    check(node, "click target exists");
++    flushSync(() => (node as HTMLElement).click());
++  };
++  const header = () => host.querySelector(".tool-row-header");
++  const update = (progress: number) => {
++    message = {
++      ...message,
++      toolResult: { details: { progress: `SODIUM_PROGRESS_${progress}_END` } },
++    };
++    render();
++  };
++  const count = () => globalThis.__argumentBuilds ?? 0;
++  try {
++    render();
++    await frame();
++    check(count() === 0, "collapsed row defers argument projection");
++    check(
++      globalThis.__summaryBuilds === 1,
++      "collapsed row builds its summary once",
++    );
++    click(header());
++    await frame();
++    check(count() === 1, "first open builds input once");
++    const page = host.querySelector<HTMLElement>(".large-text-preview");
++    check(
++      page && Number(page.dataset.pageCount) > 1,
++      "large input retains native paging",
++    );
++    const firstPageIndex = page!.dataset.pageIndex;
++    click(page!.querySelector(".large-text-preview-controls button:not(:disabled)"));
++    const pageIndex = page!.dataset.pageIndex;
++    check(
++      pageIndex !== firstPageIndex,
++      "input pagination moved to another page",
++    );
++    const pre = page!.querySelector("pre");
++    pre!.scrollTop = 40;
++    const scroll = pre!.scrollTop;
++    check(scroll > 0, "input has a nonzero reading scroll offset");
++    for (let progress = 1; progress <= 15; progress++) update(progress);
++    await frame();
++    check(count() === 1, "15 live results reuse unchanged input projection");
++    check(
++      globalThis.__summaryBuilds === 1,
++      "15 live results reuse the row summary",
++    );
++    check(
++      host.querySelector(".large-text-preview") === page,
++      "input DOM identity retained",
++    );
++    check(
++      page!.dataset.pageIndex === pageIndex,
++      "input page retained during result updates",
++    );
++    check(pre!.scrollTop === scroll, "input inner scroll retained");
++    check(
++      host.textContent?.includes("SODIUM_PROGRESS_15_END"),
++      "live result remains current",
++    );
++    click(header());
++    update(16);
++    check(count() === 1, "folded update defers argument projection");
++    click(header());
++    await frame();
++    check(
++      count() === 1 && host.textContent?.includes("SODIUM_PROGRESS_16_END"),
++      "reopen receives latest result without rebuilding args",
++    );
++    visible = false;
++    update(17);
++    check(count() === 1, "ancestor hidden update preserves cached input");
++    visible = true;
++    render();
++    await frame();
++    check(
++      host.textContent?.includes("SODIUM_PROGRESS_17_END"),
++      "ancestor reveal catches up immediately",
++    );
++    message = {
++      ...message,
++      toolArgs: { request: { text: "REPLACEMENT_ARGS" } },
++      toolResult: { details: { error: "LATEST_ERROR" } },
++      toolStatus: "error",
++    };
++    render();
++    await frame();
++    check(count() === 2, "same-id argument replacement invalidates cache");
++    check(
++      globalThis.__summaryBuilds === 2 &&
++        header()?.getAttribute("title")?.includes("REPLACEMENT_ARGS"),
++      "same-id argument replacement refreshes the row summary",
++    );
++    check(
++      host.textContent?.includes("REPLACEMENT_ARGS") &&
++        host.textContent?.includes("LATEST_ERROR"),
++      "new args and error body are both current",
++    );
++    message = { ...message, toolResult: "FINAL_RESULT", toolStatus: "success" };
++    render();
++    check(
++      count() === 2 && host.textContent?.includes("FINAL_RESULT"),
++      "completion stays fresh without input rebuild",
++    );
++    click(header());
++    click(header());
++    click(header());
++    click(header());
++    await frame();
++    check(
++      header()?.getAttribute("aria-expanded") === "true",
++      "rapid disclosure reversal settles open",
++    );
++    flushSync(() => root.unmount());
++    root = createRoot(host, { onUncaughtError: (error) => errors.push(error) });
++    render();
++    click(header());
++    await frame();
++    check(
++      count() === 3 && globalThis.__summaryBuilds === 3,
++      "remount owns new input and summary caches",
++    );
++    check(
++      host.textContent?.includes("FINAL_RESULT"),
++      "remount preserves authoritative source",
++    );
++    check(errors.length === 0, "no React render errors");
++    return {
++      ok: true,
++      checks: checks.length,
++      argumentsBuilt: count(),
++      summariesBuilt: globalThis.__summaryBuilds,
++      resultUpdates: 17,
++      checksPassed: checks,
++      scope:
++        "real ToolRow with production stylesheet and synthetic store snapshots; not a full installed PI session",
++    };
++  } finally {
++    flushSync(() => root.unmount());
++    host.remove();
++    useAppStore.setState({
++      activeSessionId: initial.activeSessionId,
++      page: initial.page,
++    });
++  }
++};
++
++// Use the real group and CSS transitions; seek only test-owned animation objects.
++// The product keeps its native duration/easing and does not use these test controls.
++globalThis.toolPresentationMotionProbe = async () => {
++  const i18n = createInstance();
++  await i18n.init({
++    lng: "en",
++    resources: { en: { translation: en } },
++    interpolation: { escapeValue: false },
++  });
++  const initial = useAppStore.getState();
++  useAppStore.setState({
++    settings: {
++      ...initial.settings,
++      transcriptDisplayMode: "fully-folded",
++      autoCollapseSettledGroups: false,
++    },
++  });
++  const host = document.createElement("div");
++  host.className = "session-pane";
++  host.style.cssText = "padding:24px;width:760px";
++  document.body.append(host);
++  const root = createRoot(host);
++  const message: UiMessage = {
++    id: "motion-a",
++    role: "tool",
++    content: "",
++    createdAt: "2026-12-09T00:00:00Z",
++    toolName: "custom",
++    toolStatus: "success",
++    toolArgs: { request: { text: "motion fixture" } },
++    toolResult: "complete",
++  };
++  const items = [
++    { kind: "tool" as const, message },
++    { kind: "tool" as const, message: { ...message, id: "motion-b" } },
++  ];
++  try {
++    flushSync(() =>
++      root.render(
++        <I18nextProvider i18n={i18n}>
++          <TranscriptDisclosureProvider>
++            <ActivityGroup items={items} isActive={false} turnActive={false} />
++          </TranscriptDisclosureProvider>
++        </I18nextProvider>,
++      ),
++    );
++    await frame();
++    await frame();
++    const header = host.querySelector<HTMLButtonElement>(
++      ".tool-activity-header",
++    );
++    const collapse = host.querySelector<HTMLElement>(".process-activity-body");
++    const caret = host.querySelector<HTMLElement>(".tool-activity-caret");
++    if (!header || !collapse || !caret)
++      throw Error(
++        "real ActivityGroup motion structure not rendered: " +
++          host.innerHTML.slice(0, 3000),
++      );
++    const style = getComputedStyle(caret);
++    const signature = {
++      property: style.transitionProperty,
++      duration: style.transitionDuration,
++      easing: style.transitionTimingFunction,
++    };
++    const toggle = () => flushSync(() => header.click());
++    if (header.getAttribute("aria-expanded") === "true") toggle();
++    for (const animation of caret.getAnimations()) animation.finish();
++    await frame();
++    const closed = collapse.getBoundingClientRect().height;
++    toggle();
++    await frame();
++    const transitions = caret
++      .getAnimations()
++      .filter((animation) => "transitionProperty" in animation);
++    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
++    if (
++      !reduced &&
++      !transitions.some(
++        (animation) =>
++          (animation as CSSTransition).transitionProperty === "transform",
++      )
++    )
++      throw Error("native caret transform transition was removed");
++    const timing = transitions
++      .map((animation) => ({
++        property: (animation as CSSTransition).transitionProperty,
++        duration: animation.effect?.getTiming().duration,
++        easing: animation.effect?.getTiming().easing,
++      }))
++      .sort((a, b) => a.property.localeCompare(b.property));
++    for (const animation of transitions) animation.finish();
++    await frame();
++    const opened = collapse.getBoundingClientRect().height;
++    toggle();
++    await frame();
++    // Reverse while the native close transition is still active.
++    toggle();
++    for (const animation of caret.getAnimations()) animation.finish();
++    await frame();
++    const reversed = collapse.getBoundingClientRect().height;
++    if (
++      !(
++        opened > closed &&
++        Math.abs(opened - reversed) < 1 &&
++        header.getAttribute("aria-expanded") === "true"
++      )
++    )
++      throw Error("native disclosure reversal changed its final geometry");
++    return {
++      reduced,
++      signature,
++      timing: reduced ? [] : timing,
++      closed,
++      opened,
++      reversed,
++      expanded: header.getAttribute("aria-expanded"),
++    };
++  } finally {
++    flushSync(() => root.unmount());
++    host.remove();
++    useAppStore.setState({ settings: initial.settings });
++  }
++};
+diff --git a/scripts/e2e/transcript-clock.tsx b/scripts/e2e/transcript-clock.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..064b3e800a86b5320bb9aac22135a0e3a95e9bef
+--- /dev/null
++++ b/scripts/e2e/transcript-clock.tsx
+@@ -0,0 +1,376 @@
++import { createElement, useLayoutEffect } from "react";
++import { createRoot } from "react-dom/client";
++import { flushSync } from "react-dom";
++import { createInstance } from "i18next";
++import { I18nextProvider } from "react-i18next";
++import { en } from "@pi-desktop/i18n";
++import { IPC } from "@pi-desktop/shared/protocol";
++import { PROVIDER_RETRY_MAX_RETRIES, type SessionSummary, type UiMessage } from "@pi-desktop/shared";
++import { TranscriptClockVisibilityContext } from "transcript-clock-test-context";
++import { ScopeContext } from "../../apps/desktop/src/features/chat/transcript/disclosure-scope";
++import { ActivityGroup, RunActivityIndicator, WorkingIndicator } from "../../apps/desktop/src/features/chat/transcript/ActivityGroup";
++import { TurnProcess } from "../../apps/desktop/src/features/chat/transcript/TurnProcess";
++import { useDelegationNode } from "../../apps/desktop/src/features/chat/transcript/delegation-node";
++import { useSessionTiming } from "../../apps/desktop/src/features/chat/context-usage/useSessionTiming";
++import { SessionPane } from "../../apps/desktop/src/components/SessionPane";
++import { useAppStore } from "../../apps/desktop/src/stores/app-store";
++import type { AssistantTurnPart } from "../../apps/desktop/src/lib/assistant-turns";
++
++declare global {
++  var transcriptClockProbe: (baseline: boolean) => Promise<unknown>;
++  var __clockCommitCount: number;
++}
++
++const epoch = Date.parse("2026-10-01T00:00:00Z");
++const scope = { claim() {}, reveal() {}, visible: true };
++const at = (value: number) => new Date(value).toISOString();
++const task: UiMessage = { id: "clock-task", role: "tool", toolName: "Task", toolCallId: "clock-call",
++  createdAt: at(epoch), toolStatus: "success", content: "Delegate started", toolResult: { delegationId: "clock-delegate", status: "running", startedAt: epoch } };
++const statuses = new Map([["clock-delegate", "running" as const]]);
++const timings = new Map([["clock-delegate", { startedAt: epoch }]]);
++const items = [{ kind: "tool" as const, message: task }];
++const parts: AssistantTurnPart[] = [{ kind: "activity", items }];
++function Delegate() {
++  const state = useDelegationNode(task, statuses, timings);
++  return <output data-duration>{state.duration}</output>;
++}
++function Panes() {
++  const active = useAppStore((state) => state.activeSessionId);
++  const retained = useAppStore((state) => state.retainedSessionIds);
++  return <div className="session-panes">{retained.map((id) => <SessionPane key={id} sessionId={id} visible={id === active} />)}</div>;
++}
++
++// Only the display timer boundary is controlled. React, disclosure, store selectors,
++// transcript rendering, and all component state are the real implementation.
++globalThis.transcriptClockProbe = async (baseline) => {
++  const i18n = createInstance();
++  await i18n.init({ lng: "en", resources: { en: { translation: en } } });
++  const initial = useAppStore.getState();
++  const original = { now: Date.now, set: window.setInterval, clear: window.clearInterval, bridge: window.piDesktop };
++  let now = epoch + 20_000;
++  let serial = 0;
++  let callbacks = 0;
++  const intervals = new Map<number, () => void>();
++  const staleCallbacks: Array<() => void> = [];
++  const checks: string[] = [];
++  const failures: string[] = [];
++  const measurements: Record<string, unknown> = {};
++  const check = (value: unknown, label: string) => { checks.push(label); if (!value) failures.push(label); };
++  Date.now = () => now;
++  window.setInterval = ((handler: TimerHandler, delay?: number) => {
++    if (delay !== 1_000 || typeof handler !== "function") throw new Error("Unexpected fixture interval: " + delay);
++    const id = ++serial;
++    intervals.set(id, () => { callbacks++; handler(); });
++    return id;
++  }) as typeof window.setInterval;
++  window.clearInterval = ((id?: number) => {
++    if (id !== undefined) {
++      const callback = intervals.get(id);
++      if (callback) staleCallbacks.push(callback);
++      intervals.delete(id);
++    }
++  }) as typeof window.clearInterval;
++  const host = document.createElement("div");
++  host.style.cssText = "position:fixed;inset:0;display:flex;flex-direction:column";
++  document.body.append(host);
++  let root = createRoot(host);
++  const render = (content: ReturnType<typeof createElement>) => flushSync(() => root.render(<I18nextProvider i18n={i18n}>{content}</I18nextProvider>));
++  const tick = (seconds = 1) => { for (let i = 0; i < seconds; i++) { now += 1_000; flushSync(() => { for (const callback of [...intervals.values()]) callback(); }); } };
++  const reset = () => { flushSync(() => root.unmount()); check(intervals.size === 0, "unmount cancels all display intervals"); root = createRoot(host); };
++  const duration = (selector: string) => host.querySelector(selector)?.textContent?.trim() ?? "";
++  const elapsed = (seconds: number) => seconds + "s";
++  try {
++    useAppStore.setState({ settings: { ...initial.settings, showThinking: true, subagentStyle: "transcript", smoothStreaming: false },
++      sessions: [], agentStatuses: {}, pendingPlans: {}, pendingAsks: {}, pendingPermissions: {}, sessionCompactions: {},
++      transcriptViews: {}, sessionHistory: {}, planningStates: {}, plugins: [], providers: [], providerModels: {}, queuedPrompts: {} });
++    const cases = [
++      { name: "WorkingIndicator", content: () => <WorkingIndicator startedAt={epoch} />, selector: ".working-elapsed" },
++      { name: "WorkingIndicator-fallback", content: () => <WorkingIndicator />, selector: ".working-elapsed", fallback: true },
++      { name: "RunActivityIndicator", content: () => <RunActivityIndicator activity={{ phase: "waiting-model", since: epoch }} />, selector: ".working-elapsed" },
++      { name: "TurnProcess", content: () => <TurnProcess turnId="clock-turn" processParts={parts} turnParts={parts} visibleSteps={1} isActive failed={false}><span>retained process body</span></TurnProcess>, selector: ".turn-duration" },
++      { name: "ActivityGroup", content: () => <ActivityGroup items={items} isActive turnActive turnDelegationStatuses={statuses} turnDelegationTimings={timings} />, selector: ".subagent-activity-metrics" },
++      { name: "delegation-node", content: () => <Delegate />, selector: "[data-duration]" },
++    ];
++    for (const scenario of cases) {
++      now = epoch + 20_000;
++      let visible = true;
++      let parentVisible = true;
++      const paint = () => render(<TranscriptClockVisibilityContext.Provider value={visible}><ScopeContext.Provider value={{ ...scope, visible: parentVisible }}>{scenario.content()}</ScopeContext.Provider></TranscriptClockVisibilityContext.Provider>);
++      paint();
++      const timers = intervals.size;
++      check(timers > 0, scenario.name + ": visible display owns a timer");
++      tick();
++      const staleBefore = staleCallbacks.length;
++      visible = false;
++      paint();
++      const beforeHidden = callbacks;
++      const beforeCommits = globalThis.__clockCommitCount;
++      tick(3);
++      const hiddenCallbacks = callbacks - beforeHidden;
++      const hiddenCommits = globalThis.__clockCommitCount - beforeCommits;
++      check(baseline ? hiddenCallbacks > 0 : hiddenCallbacks === 0, scenario.name + ": hidden callback boundary");
++      if (!baseline) {
++        check(hiddenCommits === 0, scenario.name + ": hidden elapsed causes no React commit");
++        const beforeStaleCommit = globalThis.__clockCommitCount;
++        flushSync(() => staleCallbacks.slice(staleBefore).forEach((callback) => callback()));
++        check(globalThis.__clockCommitCount === beforeStaleCommit, scenario.name + ": cancelled queued callbacks cannot commit");
++      }
++      now += 12_000;
++      visible = true;
++      paint();
++      // No frame or interval runs between reveal and this read: layout effects
++      // must already have made the committed DOM current before first paint.
++      const revealed = duration(scenario.selector);
++      const expectedSeconds = scenario.fallback ? 16 : 36;
++      if (!baseline) check(revealed.includes(elapsed(expectedSeconds)), scenario.name + ": reveal immediately catches up to wall time: " + revealed);
++      for (let index = 0; index < 8; index++) { visible = false; paint(); visible = true; paint(); }
++      check(intervals.size === timers, scenario.name + ": rapid reveal retains only original timer count");
++      // Collapsing an ancestor hides this display, but changes no runtime status.
++      parentVisible = false;
++      paint();
++      const beforeCollapsed = callbacks;
++      tick(2);
++      const collapsedCallbacks = callbacks - beforeCollapsed;
++      check(baseline ? collapsedCallbacks > 0 : collapsedCallbacks === 0, scenario.name + ": ancestor collapse timer boundary");
++      parentVisible = true;
++      paint();
++      if (!baseline) check(duration(scenario.selector).includes(elapsed(expectedSeconds + 2)), scenario.name + ": scope reopen preserves original start");
++      measurements[scenario.name] = { timers, hiddenCallbacks, hiddenCommits, collapsedCallbacks, revealed };
++      reset();
++    }
++
++    // Retry labels must catch up even when hidden time crosses the retry deadline.
++    now = epoch + 20_000;
++    let retryVisible = true;
++    const paintRetry = () => render(<TranscriptClockVisibilityContext.Provider value={retryVisible}><RunActivityIndicator activity={{ phase: "retrying", since: epoch, attempt: 2, retryDelayMs: 40_000 }} /></TranscriptClockVisibilityContext.Provider>);
++    paintRetry();
++    const retryLabel = (seconds: number) => i18n.t("chat.retryingModel", { delaySeconds: seconds, attempt: 2, maxAttempts: PROVIDER_RETRY_MAX_RETRIES });
++    const initialRetry = duration(".working-indicator-label");
++    check(initialRetry === retryLabel(20), "retry begins with remaining delay");
++    retryVisible = false; paintRetry();
++    const retryCallbacksBefore = callbacks;
++    tick(3);
++    check(baseline ? callbacks > retryCallbacksBefore : callbacks === retryCallbacksBefore, "hidden retry owns no periodic callback");
++    now = epoch + 35_000; retryVisible = true; paintRetry();
++    const revealedRetry = duration(".working-indicator-label");
++    if (!baseline) check(revealedRetry === retryLabel(5), "retry reveal immediately uses remaining wall time: " + revealedRetry);
++    retryVisible = false; paintRetry(); now = epoch + 50_000; retryVisible = true; paintRetry();
++    const expiredRetry = duration(".working-indicator-label");
++    if (!baseline) check(expiredRetry === retryLabel(0), "hidden retry deadline reveals zero remaining delay: " + expiredRetry);
++    check(intervals.size === 1, "retry reveal owns exactly one current interval");
++    measurements.retry = { initial: initialRetry, revealed: revealedRetry, expired: expiredRetry };
++    reset();
++
++    now = epoch + 20_000;
++    let delegateVisible = true;
++    let delegateMessage: UiMessage = { ...task, toolStatus: "running", toolResult: undefined };
++    let delegateStartedAt = epoch;
++    function ChangingDelegate() {
++      const state = useDelegationNode(delegateMessage, statuses, new Map([["clock-delegate", { startedAt: delegateStartedAt }]]));
++      return <output data-handoff-duration>{state.duration}</output>;
++    }
++    const paintDelegate = () => render(<TranscriptClockVisibilityContext.Provider value={delegateVisible}><ChangingDelegate /></TranscriptClockVisibilityContext.Provider>);
++    paintDelegate();
++    check(duration("[data-handoff-duration]") === "20s", "creating delegation uses its call timestamp");
++    delegateVisible = false; paintDelegate();
++    now = epoch + 40_000; delegateMessage = task; delegateStartedAt = epoch + 35_000; paintDelegate();
++    check(intervals.size === (baseline ? 1 : 0), "hidden delegation handoff cannot revive its display timer");
++    now = epoch + 50_000; delegateVisible = true; paintDelegate();
++    if (!baseline) check(duration("[data-handoff-duration]") === "15s", "delegation reveal uses its newer runtime start");
++    check(intervals.size === 1, "delegation handoff owns exactly one current interval");
++    reset();
++
++    // A running-to-running activity replacement refreshes before the first tick.
++    now = epoch + 40_000;
++    render(<RunActivityIndicator activity={{ phase: "waiting-model", since: epoch }} />);
++    now = epoch + 55_000;
++    render(<RunActivityIndicator activity={{ phase: "waiting-model", since: epoch + 50_000 }} />);
++    const resetActivity = duration(".working-elapsed");
++    check(baseline ? resetActivity === "0s" : resetActivity === "5s", "running activity identity refreshes immediately: " + resetActivity);
++    check(intervals.size === 1, "activity identity replacement cancels old interval");
++    measurements.resetActivity = resetActivity;
++    reset();
++
++    render(<TurnProcess turnId="clock-no-visible-process" processParts={parts} turnParts={parts} visibleSteps={0} isActive failed={false}><span>hidden by preference</span></TurnProcess>);
++    check(intervals.size === (baseline ? 1 : 0), "process with no visible steps owns no display timer");
++    reset();
++    const ordinaryItems = [{ kind: "tool" as const, message: { ...task, id: "clock-read", toolName: "Read", toolResult: undefined, toolStatus: "running" as const } }];
++    render(<ActivityGroup items={ordinaryItems} isActive turnActive />);
++    check(intervals.size === (baseline ? 1 : 0), "ordinary group without elapsed display owns no useless clock");
++    reset();
++
++    flushSync(() => useAppStore.setState({ settings: { ...useAppStore.getState().settings!, transcriptDisplayMode: "flat" } }));
++    render(<ActivityGroup items={ordinaryItems} isActive turnActive />);
++    check(intervals.size === (baseline ? 1 : 0), "flat ordinary group owns no unused clock");
++    reset();
++    flushSync(() => useAppStore.setState({ settings: { ...useAppStore.getState().settings!, transcriptDisplayMode: "fully-folded" } }));
++
++    render(<ActivityGroup items={items} isActive turnActive turnDelegationStatuses={statuses} turnDelegationTimings={timings} />);
++    const topologyHeaderBefore = duration(".subagent-activity-metrics");
++    flushSync(() => host.querySelector<HTMLButtonElement>(".subagent-activity-header > button")?.click());
++    tick();
++    check(duration(".subagent-activity-metrics") !== topologyHeaderBefore, "own collapsed topology header still ticks");
++    check(intervals.size === (baseline ? 2 : 1), "topology collapse stops nested node clock but keeps header clock");
++    reset();
++
++    // A process's own collapsed body does not hide its header's elapsed time.
++    now = epoch + 20_000;
++    render(<TurnProcess turnId="clock-self-collapse" processParts={parts} turnParts={parts} visibleSteps={1} isActive failed={false}><span>body identity</span></TurnProcess>);
++    const body = host.querySelector(".turn-process-body");
++    const caret = host.querySelector(".turn-process > button .tool-activity-caret")!;
++    const caretStyle = getComputedStyle(caret);
++    const transition = { property: caretStyle.transitionProperty, duration: caretStyle.transitionDuration, timing: caretStyle.transitionTimingFunction };
++    flushSync(() => host.querySelector<HTMLButtonElement>(".turn-process > button")?.click());
++    const headerBefore = duration(".turn-duration");
++    tick();
++    check(duration(".turn-duration") !== headerBefore, "own collapsed TurnProcess header still ticks");
++    check(body === host.querySelector(".turn-process-body"), "collapse retains process DOM identity");
++    flushSync(() => host.querySelector<HTMLButtonElement>(".turn-process > button")?.click());
++    check(body === host.querySelector(".turn-process-body") && body?.getAttribute("hidden") === null, "rapid disclosure reversal retains and reveals original body");
++    measurements.disclosureMotion = { transition, bodyRetained: body === host.querySelector(".turn-process-body"), expanded: host.querySelector(".turn-process > button")?.getAttribute("aria-expanded") };
++    reset();
++
++    // Exercise the production outer and inner providers together, including retained choices.
++    now = epoch + 20_000;
++    const nestedTree = <TurnProcess turnId="clock-nested" processParts={parts} turnParts={parts} visibleSteps={1} isActive failed={false}><ActivityGroup items={items} isActive turnActive turnDelegationStatuses={statuses} turnDelegationTimings={timings} /></TurnProcess>;
++    render(nestedTree);
++    const nestedGroup = host.querySelector(".tool-activity-group");
++    const nestedBody = host.querySelector(".tool-activity-collapse");
++    const nestedChoice = host.querySelector(".subagent-activity-header > button")?.getAttribute("aria-expanded");
++    const nestedTimers = intervals.size;
++    check(nestedTimers === 3, "nested process, group and delegation each initially own a display timer");
++    flushSync(() => host.querySelector<HTMLButtonElement>(".turn-process > button")?.click());
++    check(intervals.size === (baseline ? nestedTimers : 1), "outer collapse leaves only its visible header timer");
++    tick(2); now += 22_000;
++    flushSync(() => host.querySelector<HTMLButtonElement>(".turn-process > button")?.click());
++    check(nestedGroup === host.querySelector(".tool-activity-group") && nestedBody === host.querySelector(".tool-activity-collapse"), "outer reopen retains nested group DOM");
++    check(host.querySelector(".subagent-activity-header > button")?.getAttribute("aria-expanded") === nestedChoice, "outer reopen restores original nested disclosure choice");
++    if (!baseline) check(duration(".subagent-activity-metrics").includes("44s"), "nested group and delegation resume at current wall time");
++    check(intervals.size === nestedTimers, "nested reopen restores only original timer count");
++    reset();
++
++    // A hidden topology can finish without a durable completedAt. Its fallback
++    // end is the background completion time, never the later reveal time.
++    now = epoch + 20_000;
++    let topologyVisible = true;
++    let topologyRunning = true;
++    const paintTopology = () => render(<TranscriptClockVisibilityContext.Provider value={topologyVisible}><ActivityGroup items={items} isActive={topologyRunning} turnActive={topologyRunning} turnDelegationStatuses={topologyRunning ? statuses : new Map([["clock-delegate", "completed" as const]])} turnDelegationTimings={timings} /></TranscriptClockVisibilityContext.Provider>);
++    paintTopology();
++    topologyVisible = false; paintTopology();
++    now = epoch + 29_000; topologyRunning = false; paintTopology();
++    now = epoch + 49_000; topologyVisible = true; paintTopology();
++    const completedTopology = duration(".subagent-activity-metrics");
++    check(completedTopology.includes("29s"), "hidden topology completion keeps fallback end time: " + completedTopology);
++    check(intervals.size === 0, "completed topology reveal does not restart a timer");
++    measurements.completedTopology = completedTopology;
++    reset();
++
++    // Full production pane wiring: A and B stay mounted, but only visible A or B
++    // owns a display timer; each reads its own activity and transcript snapshot.
++    now = epoch + 60_000;
++    const sessions: SessionSummary[] = ["A", "B"].map((id) => ({ id: "clock-" + id, title: id, mode: "agent", permissionMode: "ask", thinkingLevel: "off", createdAt: at(epoch), updatedAt: at(epoch), messageCount: 1 }));
++    const messages = Object.fromEntries(sessions.map((session) => [session.id, [{ id: session.id + "-user", role: "user", content: session.title, createdAt: at(epoch) } as UiMessage]]));
++    flushSync(() => useAppStore.setState({ activeSessionId: "clock-A", messages: messages["clock-A"], retainedSessionIds: ["clock-A", "clock-B"], retainedTranscripts: messages,
++      sessions, isRunning: true, runningSessions: { "clock-A": true, "clock-B": true },
++      agentStatuses: { "clock-A": { sessionId: "clock-A", isRunning: true, pendingToolConfirmations: 0, activity: { phase: "waiting-model", since: epoch + 50_000 } },
++        "clock-B": { sessionId: "clock-B", isRunning: true, pendingToolConfirmations: 0, activity: { phase: "waiting-model", since: epoch + 20_000 } } } }));
++    render(<Panes />);
++    const nodes = [...host.querySelectorAll("[data-session-pane]")];
++    const initialPaneTimers = intervals.size;
++    const paneCallbacksBefore = callbacks;
++    tick(3);
++    const paneCallbacks = callbacks - paneCallbacksBefore;
++    const select = (id: string) => flushSync(() => useAppStore.setState({ activeSessionId: "clock-" + id, messages: messages["clock-" + id] }));
++    now += 12_000;
++    select("B");
++    const b = duration('[data-session-pane="clock-B"] .working-elapsed');
++    if (!baseline) check(b === "55s", "pane B first reveal uses B since and current wall time: " + b);
++    select("A");
++    const a = duration('[data-session-pane="clock-A"] .working-elapsed');
++    if (!baseline) check(a === "25s", "pane A return preserves A since: " + a);
++    for (let i = 0; i < 12; i++) select(i % 2 ? "A" : "B");
++    check(nodes.every((node, index) => host.querySelectorAll("[data-session-pane]")[index] === node), "rapid switches retain both production pane nodes");
++    check(!baseline ? intervals.size === 1 : intervals.size === 2, "full panes have one display timer per visible pane only");
++    check(useAppStore.getState().runningSessions["clock-A"] && useAppStore.getState().runningSessions["clock-B"], "display hiding does not stop either runtime session");
++    measurements.panes = { initialPaneTimers, paneCallbacks, a, b };
++    reset();
++
++    // Session inspector's historical timing read is cancellable at the consumer
++    // boundary even when the underlying IPC response cannot be cancelled.
++    const pending: Array<{ id: string; resolve: (value: unknown) => void }> = [];
++    window.piDesktop = { ...original.bridge, channels: IPC, platform: "win32", on: () => () => {},
++      invoke: (channel: string, input: { id: string }) => {
++        if (channel !== IPC.invoke.sessionGet) throw new Error("Unexpected timing IPC: " + channel);
++        return new Promise((resolve) => pending.push({ id: input.id, resolve }));
++      } } as typeof window.piDesktop;
++    let enabled = true;
++    let timingId = "timing-A";
++    const summary = { createdAt: at(epoch), updatedAt: at(epoch) };
++    let view: ReturnType<typeof useSessionTiming> | undefined;
++    function Timing() {
++      const current = useSessionTiming({ enabled, sessionId: timingId, session: summary, messages: [], isRunning: true,
++        history: { messageStart: 10, hasMoreBefore: true } });
++      useLayoutEffect(() => { view = current; });
++      return <output>{JSON.stringify(current)}</output>;
++    }
++    const paintTiming = () => render(<Timing />);
++    const settle = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); flushSync(() => {}); await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); flushSync(() => {}); };
++    const response = (duration: number) => ({ ok: true, data: { session: { ...summary, messages: [{ role: "assistant", responseDurationMs: duration }], messageStart: 0, hasMoreBefore: false } } });
++    paintTiming();
++    check(pending.length === 1 && pending[0].id === "timing-A", "inspector starts history A");
++    const inspectorStaleStart = staleCallbacks.length;
++    enabled = false; paintTiming();
++    check(intervals.size === 0, "closing inspector cancels its interval");
++    now += 20_000;
++    if (!baseline) {
++      const inspectorClosedCommits = globalThis.__clockCommitCount;
++      flushSync(() => staleCallbacks.slice(inspectorStaleStart).forEach((callback) => callback()));
++      check(globalThis.__clockCommitCount === inspectorClosedCommits, "closed inspector ignores its queued callback");
++    }
++    timingId = "timing-B"; enabled = true; paintTiming();
++    const inspectorImmediate = view?.timing?.elapsedMs;
++    check(baseline ? inspectorImmediate !== now - epoch : inspectorImmediate === now - epoch, "inspector reopen prepaint boundary");
++    pending[0].resolve(response(91_000)); await settle();
++    check(view?.historyStatus === "loading" && view.timing?.modelResponseMs === 0, "late A response cannot populate B history");
++    pending[1].resolve(response(7_000)); await settle();
++    check(view?.historyStatus === "ready" && view.timing?.modelResponseMs === 7_000, "B accepts only its own history");
++    enabled = false; paintTiming(); enabled = true; paintTiming();
++    check(pending.length === 2, "inspector reopen uses same-key bounded cache");
++    const expectedReopenElapsedMs = now - epoch;
++    now += 17_000; timingId = "timing-C"; paintTiming();
++    if (!baseline) check(view?.timing?.elapsedMs === now - epoch, "switching session while enabled immediately refreshes time");
++    timingId = "timing-D"; paintTiming();
++    check(intervals.size === 1, "enabled inspector session switches own only one timer");
++    pending[2].resolve(response(63_000)); await settle();
++    check(view?.historyStatus === "loading" && view.timing?.modelResponseMs === 0, "late C history cannot overwrite enabled D");
++    pending[3].resolve(response(9_000)); await settle();
++    check(view?.historyStatus === "ready" && view.timing?.modelResponseMs === 9_000, "enabled D accepts only its history");
++    measurements.inspector = { requests: pending.map((request) => request.id), immediateElapsedMs: inspectorImmediate, expectedElapsedMs: expectedReopenElapsedMs, modelResponseMs: view?.timing?.modelResponseMs };
++    reset();
++
++    const motionHost = document.createElement("div");
++    motionHost.innerHTML = '<span class="thread-item-status running"></span><div class="backend-banner warn"><span class="backend-dot"></span></div><div class="working-indicator-mark"><span></span></div>';
++    host.append(motionHost);
++    const finiteSidebar = getComputedStyle(motionHost.children[0], "::before");
++    const finiteBanner = getComputedStyle(motionHost.querySelector(".backend-dot")!);
++    const infiniteWorking = getComputedStyle(motionHost.querySelector(".working-indicator-mark > span")!);
++    measurements.motion = { sidebar: { name: finiteSidebar.animationName, iterations: finiteSidebar.animationIterationCount, duration: finiteSidebar.animationDuration },
++      banner: { name: finiteBanner.animationName, iterations: finiteBanner.animationIterationCount, duration: finiteBanner.animationDuration },
++      working: { name: infiniteWorking.animationName, iterations: infiniteWorking.animationIterationCount } };
++    check(finiteSidebar.animationIterationCount === "2", "finite sidebar motion retains two iterations");
++    check(finiteBanner.animationIterationCount === "2", "finite warning motion retains two iterations");
++    check(infiniteWorking.animationIterationCount === "infinite", "existing visible working motion remains infinite");
++    check(globalThis.__clockCommitCount > 0, "React root commit observer is active");
++    return { ok: failures.length === 0, baseline, checks: checks.length, failures, measurements, callbacks, commits: globalThis.__clockCommitCount };
++  } catch (error) {
++    return { ok: false, baseline, checks: checks.length, failures, measurements, error: error instanceof Error ? error.stack : String(error) };
++  } finally {
++    flushSync(() => root.unmount());
++    host.remove();
++    Date.now = original.now;
++    window.setInterval = original.set;
++    window.clearInterval = original.clear;
++    window.piDesktop = original.bridge;
++    useAppStore.setState(initial);
++  }
++};
+diff --git a/scripts/typecheck-tool-cache.mjs b/scripts/typecheck-tool-cache.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc557bf60be104b9c25ac4294f9f3e9cbffa2d4f
+--- /dev/null
++++ b/scripts/typecheck-tool-cache.mjs
+@@ -0,0 +1,40 @@
++import ts from "typescript";
++import path from "node:path";
++const root = path.resolve(import.meta.dirname, "..");
++const configFile = ts.readConfigFile(
++  path.join(root, "apps/desktop/tsconfig.json"),
++  ts.sys.readFile,
++);
++if (configFile.error)
++  throw new Error(
++    ts.flattenDiagnosticMessageText(configFile.error.messageText, "\n"),
++  );
++const parsed = ts.parseJsonConfigFileContent(
++  configFile.config,
++  ts.sys,
++  root + "/apps/desktop",
++);
++const program = ts.createProgram(parsed.fileNames, {
++  ...parsed.options,
++  noEmit: true,
++});
++const targets = new Set(
++  [
++    "apps/desktop/src/lib/tool-presentation.ts",
++    "apps/desktop/src/lib/tool-presentation-cache.ts",
++    "apps/desktop/src/features/chat/transcript/ToolRow.tsx",
++  ].map((file) => path.resolve(root, file)),
++);
++const diagnostics = ts
++  .getPreEmitDiagnostics(program)
++  .filter((d) => d.file && targets.has(path.resolve(d.file.fileName)));
++for (const d of diagnostics)
++  console.error(ts.flattenDiagnosticMessageText(d.messageText, "\n"));
++console.log(
++  JSON.stringify(
++    { targets: [...targets], diagnostics: diagnostics.length },
++    null,
++    2,
++  ),
++);
++process.exitCode = diagnostics.length ? 1 : 0;
+diff --git a/scripts/verify-sodium-renderer.mjs b/scripts/verify-sodium-renderer.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f32600129c354f17bf93c1c0668abc33ef02f87c
+--- /dev/null
++++ b/scripts/verify-sodium-renderer.mjs
+@@ -0,0 +1,39 @@
++import { createRequire } from "node:module";
++import { fileURLToPath, pathToFileURL } from "node:url";
++import path from "node:path";
++
++const root = fileURLToPath(new URL("../", import.meta.url));
++const require = createRequire(path.join(root, "apps/desktop/package.json"));
++const shared = path.join(root, "packages/shared/src/index.ts");
++const mode = process.argv[2] ?? "typecheck";
++
++// Shared dependency links can point at another checkout's older generated dist.
++// Validate this candidate's source without modifying the shared dependency tree.
++if (mode === "typecheck") {
++  const ts = require("typescript");
++  const config = ts.readConfigFile(path.join(root, "apps/desktop/tsconfig.json"), ts.sys.readFile);
++  if (config.error) throw Error(ts.flattenDiagnosticMessageText(config.error.messageText, "\n"));
++  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, path.join(root, "apps/desktop"));
++  const options = { ...parsed.options, noEmit: true, paths: { ...parsed.options.paths, "@pi-desktop/shared": [shared] } };
++  const program = ts.createProgram(parsed.fileNames, options);
++  const diagnostics = ts.getPreEmitDiagnostics(program);
++  for (const diagnostic of diagnostics) console.error(ts.formatDiagnostic(diagnostic, {
++    getCanonicalFileName: file => file, getCurrentDirectory: () => root, getNewLine: () => "\n",
++  }));
++  console.log(JSON.stringify({ scope: "full desktop project with candidate shared source", diagnostics: diagnostics.length }));
++  process.exitCode = diagnostics.length ? 1 : 0;
++} else if (mode === "build") {
++  process.chdir(path.join(root, "apps/desktop"));
++  const { resolveConfig } = await import(pathToFileURL(require.resolve("electron-vite")).href);
++  const { build } = await import(pathToFileURL(require.resolve("vite")).href);
++  const config = await resolveConfig({ root: process.cwd(), mode: "production" }, "build", "production");
++  const renderer = config.config?.renderer;
++  if (!renderer) throw Error("No renderer production config");
++  const existing = renderer.resolve?.alias ?? {};
++  const aliases = Array.isArray(existing) ? existing : Object.entries(existing).map(([find, replacement]) => ({ find, replacement }));
++  await build({ ...renderer, configFile: false, resolve: { ...renderer.resolve,
++    alias: [{ find: /^@pi-desktop\/shared$/, replacement: shared }, ...aliases],
++  } });
++} else {
++  throw Error("Usage: node scripts/verify-sodium-renderer.mjs [typecheck|build]");
++}

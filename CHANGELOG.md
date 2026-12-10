@@ -1,0 +1,28 @@
+# Changelog
+
+## 0.1.4 — 2026-12-10
+
+- Add the “消息时间戳” option (on by default): reuse one Intl.DateTimeFormat for the two timestamp formats PI 0.25.0-beta.2 uses in transcript rows. In an isolated beta.2 harness the same host-side change cut warm session-switch reveal from 99 ms to 58 ms (mean).
+- Only calls with exactly PI's option shapes and a single string locale are cached; everything else, including invalid dates, uses the native methods. Turning the option or the plugin off restores the original Date methods.
+
+## 0.1.3 — 2026-12-10
+
+- Move the fallback launcher to the composer’s lower-left gutter when there is room; keep it below the composer when the window is too narrow.
+- Keep the settings panel anchored to the launcher in each placement.
+
+## 0.1.2 — 2026-12-09
+
+- Shorten the launcher caption and tooltip to “钠引擎”.
+
+## 0.1.1 — 2026-12-09
+
+- Place the launcher to the left of MemOS when the composer gutter has room.
+- Move the launcher below the composer as the gutter narrows, and keep settings anchored to the launcher.
+
+## 0.1.0 — 2026-12-09
+
+- Add reversible hidden-session decorative animation pausing.
+- Preserve all visible transitions and reduced-motion preferences.
+- Add compact composer controls with host-owned layers, local preferences and opt-in bounded performance sampling.
+- Add no-network, no-message-content sampling, cleanup tests and a store-only piplug package.
+- Keep host React/event/cache/scroll rewrites explicitly out of scope; no performance multiplier claims.

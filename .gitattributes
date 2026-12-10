@@ -1,0 +1,5 @@
+# Preserve release files and evidence checksums byte-for-byte on every OS.
+* -text
+*.piplug binary
+# Blank diff context lines intentionally contain one space.
+*.patch -whitespace

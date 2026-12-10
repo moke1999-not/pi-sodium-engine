@@ -1,0 +1,27 @@
+{
+  "base": "65448521608a8f7ae136c138682a510f7763e47a",
+  "branch": "perf/pi-sodium-lifecycle",
+  "proposalSha256": "fbcd32c3cfcd8cca2247f7da84520221677caf058c71e60f241aeedbfb1b2cd1",
+  "unitTests": {
+    "uniquePassed": 89,
+    "failed": 0,
+    "sessionTimingRerun": 7
+  },
+  "clockChecks": {
+    "baseline": 67,
+    "candidate": 94
+  },
+  "toolComponentChecks": 33,
+  "rendererModules": 5640,
+  "fullDesktopTypecheck": "passed with candidate shared source",
+  "rendererBuild": "passed",
+  "architecture": "passed",
+  "styleTokens": "passed",
+  "patchReplay": {
+    "files": 19,
+    "allGitBlobsMatch": true
+  },
+  "installedAppModified": false,
+  "committed": false,
+  "fullInstalledEndToEnd": "not run"
+}

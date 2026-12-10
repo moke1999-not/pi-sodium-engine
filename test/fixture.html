@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>pi 钠引擎 — 源码选择器验证夹具（不是 PI 真实应用）</title>
+  <style>
+    :root { color-scheme: light; --ds-bg:#f8f8f7; --ds-bg-secondary:#ededeb; --ds-bg-tertiary:#e2e2de; --ds-text:#242424; --ds-text-secondary:#686864; --ds-border:#d1d1cc; --ds-accent:#246e51; font:14px/1.5 system-ui,sans-serif; }
+    :root[data-theme="dark"] { color-scheme:dark; --ds-bg:#20211f; --ds-bg-secondary:#2b2d29; --ds-bg-tertiary:#353831; --ds-text:#ededdf; --ds-text-secondary:#afafa2; --ds-border:#4a4c43; --ds-accent:#8ec9a7; }
+    :root { --ds-bg-primary:var(--ds-bg); --ds-bg-elevated:var(--ds-bg-secondary); --ds-bg-hover:var(--ds-bg-tertiary); --ds-text-primary:var(--ds-text); }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ds-text); background:var(--ds-bg); }
+    button,textarea { font:inherit; }
+    button { color:inherit; background:var(--ds-bg-secondary); border:1px solid var(--ds-border); border-radius:6px; padding:6px 10px; cursor:pointer; }
+    button:focus-visible,textarea:focus-visible { outline:2px solid var(--ds-accent); outline-offset:2px; }
+    body>header { padding:14px 20px; border-bottom:1px solid var(--ds-border); }
+    body>header strong { display:block; }
+    body>header p { margin:4px 0 0; font-size:12px; color:var(--ds-text-secondary); }
+    .layout { display:flex; height:calc(100dvh - 79px); min-height:440px; }
+    aside { flex:0 0 220px; padding:16px; border-right:1px solid var(--ds-border); }
+    aside p { font-size:12px; color:var(--ds-text-secondary); }
+    .sidebar-session-group-body.project { display:grid; grid-template-rows:1fr; opacity:1; transition:grid-template-rows .24s ease,opacity .24s ease; }
+    .sidebar-session-group-body.project.collapsed { grid-template-rows:0fr; opacity:0; }
+    .project-inner { min-height:0; overflow:hidden; }
+    .project-inner div { padding:7px 4px; }
+    main { position:relative; min-width:0; flex:1; display:flex; flex-direction:column; padding:16px; gap:12px; }
+    #messages { overflow:auto; flex:1; min-height:0; padding:0 10px; border:1px solid var(--ds-border); border-radius:8px; }
+    .message { white-space:pre-wrap; padding:8px 0; border-bottom:1px solid var(--ds-border); }
+    .tool-activity-collapse { display:grid; grid-template-rows:0fr; opacity:0; transition:grid-template-rows .24s ease,opacity .24s ease; }
+    .tool-activity-collapse.is-open { grid-template-rows:1fr; opacity:1; }
+    .tool-inner { min-height:0; overflow:hidden; }
+    .tool-inner pre { padding:8px; background:var(--ds-bg-secondary); font-size:12px; }
+    .activity-marker { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--ds-accent); animation:pulse 1s infinite; }
+    .working-indicator-mark>span { display:inline-block; animation:pulse 1s infinite; }
+    @keyframes pulse { 50% { opacity:.25; } }
+    .session-pane[data-visible="false"] { position:absolute; inset:0; visibility:hidden; content-visibility:hidden; pointer-events:none; }
+    .composer-dock { position:relative; display:flex; justify-content:center; padding:0 16px 8px; pointer-events:none; }
+    .composer-stack { width:min(100%, 500px); pointer-events:auto; }
+    #composer { position:relative; isolation:isolate; border:1px solid var(--ds-border); border-radius:10px; padding:10px; background:var(--ds-bg); }
+    .memos-switch { position:absolute; right:calc(100% + 12px); bottom:0; width:104px; height:28px; padding:0; }
+    @media(max-width:1020px) { .memos-switch { display:none; } }
+    .pi-plugin-slot[data-pi-slot="composerControl"] { display:inline-flex; min-width:0; overflow-x:clip; overflow-clip-margin:2px; }
+    #draft { display:block; width:100%; resize:none; padding:6px; color:inherit; background:transparent; border:0; min-height:70px; }
+    .composer-controls { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    #slot { min-width:0; }
+    #status { color:var(--ds-text-secondary); font-size:12px; }
+    @media(max-width:600px) { body>header { padding:10px 12px; } aside { display:none; } main { padding:10px; } .layout { height:calc(100dvh - 97px); } }
+  </style>
+  <script src="/node_modules/react/umd/react.development.js"></script>
+  <script src="/node_modules/react-dom/umd/react-dom.development.js"></script>
+  <script type="importmap">{"imports":{"react":"/__react.mjs","react-dom/client":"/__react-dom.mjs","react-dom":"/__react-dom.mjs"}}</script>
+</head>
+<body>
+  <header><strong>pi 钠引擎 · 源码选择器验证夹具</strong><p>不是 PI 真实应用；仅验证当前源码 CSS 选择器、插件生命周期与面板布局，不证明实际性能收益。</p></header>
+  <div class="layout">
+    <aside class="sidebar">
+      <button id="project-toggle" aria-expanded="true">示例项目</button>
+      <div class="sidebar-session-group-body project"><div class="project-inner"><div>源码选择器验证</div><div>本地会话示例</div><div>不连接已安装 PI</div></div></div>
+      <p>原生过渡：grid-template-rows / opacity，240ms。</p>
+    </aside>
+    <main>
+      <section id="messages" class="session-pane" data-visible="true" aria-label="夹具会话消息">
+        <p class="message">夹具消息：正文与草稿不应被优化规则改写。</p>
+        <button id="tool-toggle" aria-expanded="false">展开工具详情</button>
+        <div class="tool-activity-collapse"><div class="tool-inner"><pre>fixture-only: numeric demonstration; no real conversation loaded.</pre></div></div>
+        <p id="visible-motion"><i class="activity-marker"></i> <span class="working-indicator-mark"><span>工作中</span></span></p>
+      </section>
+      <section class="session-pane" data-visible="false" aria-hidden="true"><i class="activity-marker"></i><span class="working-indicator-mark"><span>隐藏会话动画</span></span></section>
+      <div class="composer-dock composer-dock-docked"><div class="composer-stack">
+        <div id="composer" class="composer-shell">
+          <textarea id="draft" aria-label="夹具草稿">未发送草稿：保留文本、光标、焦点。</textarea>
+          <div class="composer-controls"><div id="slot"></div><span id="status">离线夹具</span><button type="button">发送</button></div>
+          <button type="button" class="memos-switch">MemOS</button>
+        </div>
+      </div></div>
+    </main>
+  </div>
+  <script type="module">
+    import * as renderer from '/renderer/index.mjs';
+    const slot = document.querySelector('#slot');
+    const messages = document.querySelector('#messages');
+    for (let i=1;i<=30;i++) {
+      const message=document.createElement('p');
+      message.className='message';
+      message.textContent='夹具消息 '+i+'：验证消息节点、滚动位置与输入状态保持不变。';
+      messages.append(message);
+    }
+    const records=new Map();
+    const calls=[];
+    const layers=new Set();
+    const layerRoot=document.createElement('div');
+    layerRoot.dataset.fixtureLayerRoot='';
+    document.body.append(layerRoot);
+    const permissionInput=document.createElement('input');
+    permissionInput.id='permission-input';
+    permissionInput.setAttribute('aria-label','夹具授权输入');
+    permissionInput.hidden=true;
+    document.body.append(permissionInput);
+    let maxSlots=0;
+    const pi={
+      ui:{
+        openLayer() {
+          const element=document.createElement('div');
+          element.dataset.fixtureLayer='';
+          element.dataset.piPlugin='local.pi-sodium-engine';
+          element.style.cssText='position:fixed;left:0;top:0;width:0;height:0;z-index:600';
+          layerRoot.append(element);
+          layers.add(element);
+          return {element,close() { element.remove(); layers.delete(element); }};
+        },
+        injectStyle(css) {
+          const style=document.createElement('style');
+          style.dataset.fixtureSdkStyle='';
+          style.textContent=`@scope ([data-pi-plugin="local.pi-sodium-engine"]) { ${css} }`;
+          document.head.append(style);
+          return ()=>style.remove();
+        }
+      },
+      slots:{
+        register(definition) {
+          if (definition.slot!=='composerControl') throw new Error('Unexpected slot: '+definition.slot);
+          if (JSON.stringify(definition.positions)!=='["left"]') throw new Error('Expected left composerControl');
+          if (typeof definition.component!=='function') throw new Error('Expected component function');
+          const key=definition.slot;
+          if (!key || records.has(key)) throw new Error('Duplicate/missing slot id: '+key);
+          const host=document.createElement('div');
+          host.dataset.fixtureSlot=key;
+          host.className="pi-plugin-slot";
+          host.dataset.piSlot=key;
+          host.dataset.piPlugin="local.pi-sodium-engine";
+          slot.append(host);
+          const root=ReactDOM.createRoot(host);
+          records.set(key,{root,host});
+          calls.push({slot:definition.slot,positions:definition.positions});
+          maxSlots=Math.max(maxSlots,records.size);
+          root.render(React.createElement(definition.component));
+          let disposed=false;
+          return ()=>{
+            if(disposed) return;
+            disposed=true;
+            root.unmount();
+            host.remove();
+            records.delete(key);
+          };
+        }
+      }
+    };
+    const toggle=(button,target,className)=>button.addEventListener('click',()=>{
+      const opened=button.getAttribute('aria-expanded')!=='true';
+      button.setAttribute('aria-expanded',String(opened));
+      target.classList.toggle(className,className==='collapsed'?!opened:opened);
+    });
+    toggle(document.querySelector('#tool-toggle'),document.querySelector('.tool-activity-collapse'),'is-open');
+    toggle(document.querySelector('#project-toggle'),document.querySelector('.project'),'collapsed');
+    window.fixture={
+      load:()=>renderer.onLoad(pi),
+      unload:()=>renderer.onUnload(),
+      calls,
+      slots:()=>records.size,
+      maxSlots:()=>maxSlots,
+      layers:()=>layers.size,
+      suspend(mode) { layerRoot.hidden=mode==='hidden'; layerRoot.inert=mode==='inert'; permissionInput.hidden=!mode; },
+      snapshot() {
+        const draft=document.querySelector('#draft');
+        return {messages:[...document.querySelectorAll('.message')].map(n=>n.textContent),draft:draft.value,selectionStart:draft.selectionStart,selectionEnd:draft.selectionEnd,focus:document.activeElement.id,scrollTop:messages.scrollTop};
+      },
+      captureNodes() { this.nodes=[...document.querySelectorAll('.message'),document.querySelector('#draft'),messages]; },
+      sameNodes() { return this.nodes.every(n=>n.isConnected)&&this.nodes.every((n,i)=>n===[...document.querySelectorAll('.message'),document.querySelector('#draft'),messages][i]); },
+      ready:true
+    };
+  </script>
+</body>
+</html>

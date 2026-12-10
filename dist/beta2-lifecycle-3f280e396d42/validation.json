@@ -1,0 +1,60 @@
+{
+  "base": "3f280e396d42f2a287201e0ee377dc89f6f80530",
+  "sourceVersion": "0.25.0-beta.2",
+  "branch": "perf/pi-sodium-beta2-lifecycle",
+  "worktree": "<local-worktree>",
+  "unitTests": {
+    "passed": 109,
+    "failed": 0,
+    "skipped": 0,
+    "command": "node --test apps/desktop/test/tool-presentation-cache.test.mjs apps/desktop/test/tool-presentation.test.mjs apps/desktop/test/tool-display.test.mjs apps/desktop/test/session-timing.test.mjs apps/desktop/test/turn-process.test.mjs apps/desktop/test/turn-process-header.test.mjs apps/desktop/test/composer-placeholder-metrics.test.mjs apps/desktop/test/assistant-turns.test.mjs apps/desktop/test/transcript-live-turn.test.mjs"
+  },
+  "clockChecks": {
+    "baseline": 81,
+    "candidate": 113,
+    "failed": 0,
+    "scope": "isolated production React/Electron; controlled wall time and display intervals"
+  },
+  "toolComponentChecks": 33,
+  "rendererModules": 5619,
+  "fullDesktopTypecheck": "passed; @pi-desktop/shared resolves to this candidate source; no emit",
+  "rendererBuild": "passed; production electron-vite renderer configuration with candidate shared source alias",
+  "architecture": "passed with ARCHITECTURE_BASE=3f280e396d42f2a287201e0ee377dc89f6f80530 and ARCHITECTURE_STRICT_GROWTH=1; zero oversized file growth",
+  "styleTokens": "passed",
+  "diffCheck": "passed",
+  "sourceReview": "no blocking findings; independent read-only clock reviewer",
+  "patchReplay": {
+    "files": 19,
+    "allGitBlobsMatch": true,
+    "candidateTree": "615b1b39e14dbc2f30661b5cdab0e2a796fc1a20"
+  },
+  "node": "24.14.1",
+  "committed": false,
+  "commitNote": "No commit was created; Git author identity is unconfigured. No Git identity settings were changed.",
+  "installedAppModified": false,
+  "installedAppRestarted": false,
+  "liveProviderRequests": 0,
+  "fullInstalledEndToEnd": "not run",
+  "fullHostInstaller": "not built",
+  "scopeLimits": [
+    "Display lifecycle and tool presentation only; backend scheduling, events and persistence source are unchanged.",
+    "Runtime flags in component fixtures use synthetic store snapshots; they do not prove end-to-end agent execution or persistence.",
+    "The pure compute benchmark does not measure whole-app FPS, TTFT or startup time.",
+    "Existing terminal delegation without completedAt may show no node duration; unchanged from beta.2."
+  ],
+  "pluginPackage": {
+    "path": "local.pi-sodium-engine-0.1.2.piplug",
+    "version": "0.1.2",
+    "piDesktop": "0.25.0-beta.2",
+    "files": 8,
+    "bytes": 29693,
+    "sha256": "9c079195305d91789d8c3dde1620f331daa43b77a3b241613d130f3610aebdcb",
+    "format": "ZIP_STORED",
+    "sourceMatches": true,
+    "tests": {
+      "unitPassed": 7,
+      "browserPassed": 90
+    },
+    "installed": false
+  }
+}

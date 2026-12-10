@@ -1,0 +1,112 @@
+{
+  "ok": true,
+  "component": {
+    "ok": true,
+    "checks": 33,
+    "argumentsBuilt": 3,
+    "summariesBuilt": 3,
+    "resultUpdates": 17,
+    "checksPassed": [
+      "collapsed row defers argument projection",
+      "collapsed row builds its summary once",
+      "click target exists",
+      "first open builds input once",
+      "large input retains native paging",
+      "click target exists",
+      "input pagination moved to another page",
+      "input has a nonzero reading scroll offset",
+      "15 live results reuse unchanged input projection",
+      "15 live results reuse the row summary",
+      "input DOM identity retained",
+      "input page retained during result updates",
+      "input inner scroll retained",
+      "live result remains current",
+      "click target exists",
+      "folded update defers argument projection",
+      "click target exists",
+      "reopen receives latest result without rebuilding args",
+      "ancestor hidden update preserves cached input",
+      "ancestor reveal catches up immediately",
+      "same-id argument replacement invalidates cache",
+      "same-id argument replacement refreshes the row summary",
+      "new args and error body are both current",
+      "completion stays fresh without input rebuild",
+      "click target exists",
+      "click target exists",
+      "click target exists",
+      "click target exists",
+      "rapid disclosure reversal settles open",
+      "click target exists",
+      "remount owns new input and summary caches",
+      "remount preserves authoritative source",
+      "no React render errors"
+    ],
+    "scope": "real ToolRow with production stylesheet and synthetic store snapshots; not a full installed PI session"
+  },
+  "motions": {
+    "baselineNormal": {
+      "reduced": false,
+      "signature": {
+        "property": "transform",
+        "duration": "0.15s",
+        "easing": "cubic-bezier(0.22, 1, 0.36, 1)"
+      },
+      "timing": [
+        {
+          "property": "transform",
+          "duration": 150,
+          "easing": "cubic-bezier(0.22, 1, 0.36, 1)"
+        }
+      ],
+      "closed": 0,
+      "opened": 51,
+      "reversed": 51,
+      "expanded": "true"
+    },
+    "baselineReduced": {
+      "reduced": true,
+      "signature": {
+        "property": "none",
+        "duration": "0s",
+        "easing": "ease"
+      },
+      "timing": [],
+      "closed": 0,
+      "opened": 51,
+      "reversed": 51,
+      "expanded": "true"
+    },
+    "candidateNormal": {
+      "reduced": false,
+      "signature": {
+        "property": "transform",
+        "duration": "0.15s",
+        "easing": "cubic-bezier(0.22, 1, 0.36, 1)"
+      },
+      "timing": [
+        {
+          "property": "transform",
+          "duration": 150,
+          "easing": "cubic-bezier(0.22, 1, 0.36, 1)"
+        }
+      ],
+      "closed": 0,
+      "opened": 51,
+      "reversed": 51,
+      "expanded": "true"
+    },
+    "candidateReduced": {
+      "reduced": true,
+      "signature": {
+        "property": "none",
+        "duration": "0s",
+        "easing": "ease"
+      },
+      "timing": [],
+      "closed": 0,
+      "opened": 51,
+      "reversed": 51,
+      "expanded": "true"
+    }
+  }
+}

@@ -1,0 +1,337 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import { dirname, extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+// Source-selector fixture only: this does not drive, modify, or benchmark installed PI.
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const executablePath = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const artifacts = resolve(root, 'test/artifacts');
+const reactModule =   'const React=window.React; export default React; export const {createElement,Fragment,useState,useEffect,useLayoutEffect,useMemo,useCallback,useRef,useReducer,useContext,useId,useSyncExternalStore}=React;';
+const virtual = new Map([
+  ['/__react.mjs', reactModule],
+  ['/__react-dom.mjs', 'export const {createRoot,flushSync,createPortal}=window.ReactDOM; export default window.ReactDOM;'],
+]);
+const types = { '.html':'text/html', '.mjs':'text/javascript', '.js':'text/javascript', '.css':'text/css', '.json':'application/json' };
+const server = createServer(async (request, response) => {
+  try {
+    const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    if (virtual.has(pathname)) {
+      response.writeHead(200, { 'Content-Type':'text/javascript; charset=utf-8' });
+      response.end(virtual.get(pathname));
+      return;
+    }
+    const path = resolve(root, '.' + (pathname === '/' ? '/test/fixture.html' : pathname));
+    if (!path.startsWith(root + sep)) {
+      response.writeHead(403).end();
+      return;
+    }
+    const content = await readFile(path);
+    response.writeHead(200, { 'Content-Type':(types[extname(path)] || 'application/octet-stream') + '; charset=utf-8' });
+    response.end(content);
+  } catch (error) {
+    response.writeHead(error.code === 'ENOENT' ? 404 : 500).end();
+  }
+});
+let browser;
+let page;
+let context;
+const consoleMessages = [];
+const pageErrors = [];
+const checks = [];
+const started = performance.now();
+const deadline = setTimeout(() => {
+  console.error('Browser fixture exceeded 28-second execution budget.');
+  process.exitCode = 1;
+  browser?.close().catch(() => {});
+  server.closeAllConnections();
+  server.close();
+}, 28_000);
+const check = (label, actual, expected) => {
+  assert.deepEqual(actual, expected, label);
+  checks.push(label);
+};
+const cssState = () => {
+  const style = selector => getComputedStyle(document.querySelector(selector));
+  const animations = visible => [...document.querySelectorAll('.session-pane[data-visible="'+visible+'"] .activity-marker,.session-pane[data-visible="'+visible+'"] .working-indicator-mark>span')].map(node => getComputedStyle(node).animationPlayState);
+  return {
+    details:style('.tool-activity-collapse').transitionProperty,
+    detailsDuration:style('.tool-activity-collapse').transitionDuration,
+    detailsTiming:style('.tool-activity-collapse').transitionTimingFunction,
+    sidebar:style('.sidebar-session-group-body.project').transitionProperty,
+    sidebarDuration:style('.sidebar-session-group-body.project').transitionDuration,
+    sidebarTiming:style('.sidebar-session-group-body.project').transitionTimingFunction,
+    hidden:animations(false), visible:animations(true),
+  };
+};
+const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const flip = async name => {
+  await page.getByRole('checkbox', { name }).evaluate(node => node.click());
+  await settle();
+};
+const assertOptimized = async native => {
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.session-pane[data-visible="false"] .activity-marker')).animationPlayState === 'paused');
+  const css = await page.evaluate(cssState);
+  for (const key of ['details','detailsDuration','detailsTiming','sidebar','sidebarDuration','sidebarTiming']) {
+    check('optimization preserves native '+key, css[key], native[key]);
+  }
+  check('hidden session motion paused', css.hidden, ['paused','paused']);
+  check('visible session motion preserved', css.visible, ['running','running']);
+};
+const assertDock = async (placement, label) => {
+  await page.waitForFunction(value => document.querySelector('.sodium-control')?.dataset.placement === value, placement);
+  const geometry = await page.evaluate(() => {
+    const trigger = document.querySelector('.sodium-trigger');
+    const button = trigger.getBoundingClientRect();
+    const bounds = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+    return { button: button.toJSON(), composer: bounds('.composer-shell'), dock: bounds('.composer-dock'), memos: bounds('.memos-switch'), panel: bounds('.sodium-panel'),
+      clickable: trigger.contains(document.elementFromPoint(button.x + button.width / 2, button.y + button.height / 2)) };
+  });
+  const {button, composer, dock, memos, panel, clickable} = geometry;
+  check(label+': launcher remains clickable outside the plugin slot', clickable, true);
+  if (placement === 'left') {
+    assert.ok(button.left >= dock.left && button.right <= memos.left && Math.abs(button.bottom - composer.bottom) <= 2, JSON.stringify(geometry));
+  } else if (placement === 'below-left') {
+    assert.ok(button.top >= composer.bottom && button.bottom < dock.bottom && Math.abs(button.left - memos.left) <= 2, JSON.stringify(geometry));
+  } else {
+    assert.ok(button.top >= composer.bottom && button.bottom < dock.bottom && Math.abs(button.left - composer.left) <= 2, JSON.stringify(geometry));
+  }
+  check(label+': open panel follows launcher', Math.abs(panel.bottom + 8 - button.top) <= 1, true);
+  checks.push(label+': launcher stays in the visible composer gutter');
+  return button;
+};
+const assertLayout = async label => {
+  const layout = await page.evaluate(() => {
+    const slot = document.querySelector('#slot');
+    const viewport = document.documentElement.clientWidth;
+    const panel = document.querySelector('.sodium-panel');
+    const children = [...new Set([...slot.querySelectorAll('*'),panel,...panel.querySelectorAll('*')])].filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden');
+    return {
+      viewport,
+      documentWidth:document.documentElement.scrollWidth,
+      panelBackground:getComputedStyle(document.querySelector('.sodium-panel')).backgroundColor,
+      bodyBackground:getComputedStyle(document.body).backgroundColor,
+      panelText:getComputedStyle(document.querySelector('.sodium-panel')).color,
+      bodyText:getComputedStyle(document.body).color,
+      outside:children.filter(node => {const box=node.getBoundingClientRect(); return box.left < -1 || box.right > viewport + 1;}).map(node => ({tag:node.tagName,text:node.textContent.slice(0,50),left:node.getBoundingClientRect().left,right:node.getBoundingClientRect().right})),
+    };
+  });
+  assert.ok(layout.documentWidth <= layout.viewport + 1, label+': document horizontal overflow '+JSON.stringify(layout));
+  check(label+': panel stays inside viewport', layout.outside, []);
+  check(label+': panel inherits theme background', layout.panelBackground, layout.bodyBackground);
+  check(label+': panel inherits theme text', layout.panelText, layout.bodyText);
+};
+try {
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  browser = await chromium.launch({ executablePath, headless:true, timeout:5_000 });
+  // Playwright launches a fresh temporary profile, separate from the user's Edge/PI data.
+  context = await browser.newContext({ viewport:{width:1200,height:880}, reducedMotion:'no-preference' });
+  page = await context.newPage();
+  page.setDefaultTimeout(3_000);
+  page.on('console', message => consoleMessages.push({type:message.type(),text:message.text()}));
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.goto('http://127.0.0.1:'+server.address().port+'/test/fixture.html');
+  await page.waitForFunction(() => window.fixture?.ready);
+  const native = await page.evaluate(cssState);
+  assert.match(native.details, /grid-template-rows/);
+  assert.match(native.sidebar, /grid-template-rows/);
+  check('fixture native motion starts running', native.hidden.concat(native.visible), ['running','running','running','running']);
+
+  await page.evaluate(() => fixture.load());
+  const control = () => page.getByRole('button', {name:/^钠引擎/});
+  await control().waitFor();
+  check('one registered slot after load', await page.evaluate(() => fixture.slots()), 1);
+  check('one owned optimization style', await page.locator('style[data-pi-sodium-engine]').count(), 1);
+  await control().click();
+  await page.getByRole('region', {name:'pi 钠引擎设置'}).waitFor();
+  check('settings use official SDK layer', await page.evaluate(() => fixture.layers()), 1);
+  for (const mode of ['hidden','inert']) {
+    await page.evaluate(mode => {
+      fixture.suspend(mode);
+      document.querySelector('#permission-input').focus();
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      document.querySelector('#permission-input').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+    },mode);
+    await settle();
+    check(mode+' host suspension retains panel without escape/outside handlers', await page.locator('.sodium-panel').count(), 1);
+    check(mode+' common-root suspension does not steal permission focus', await page.evaluate(() => document.activeElement.id), 'permission-input');
+    await page.evaluate(() => fixture.suspend(null));
+  }
+  await page.keyboard.press('Escape');
+  await page.getByRole('region', {name:'pi 钠引擎设置'}).waitFor({state:'detached'});
+  check('normal Escape closes SDK layer after suspension', await page.evaluate(() => fixture.layers()), 0);
+  check('normal Escape returns focus to trigger', await control().evaluate(node => node===document.activeElement), true);
+  await control().click();
+  await page.getByRole('region', {name:'pi 钠引擎设置'}).waitFor();
+  for (const name of [/启用优化/, /隐藏会话/]) {
+    assert.ok(await page.getByRole('checkbox', {name}).isChecked(), 'Default checkbox checked: '+name);
+  }
+  await assertOptimized(native);
+  const snapshot = await page.evaluate(() => {
+    const draft=document.querySelector('#draft');
+    draft.focus();
+    draft.setSelectionRange(3,9);
+    document.querySelector('#messages').scrollTop=360;
+    fixture.captureNodes();
+    return fixture.snapshot();
+  });
+  assert.ok(snapshot.scrollTop > 0, 'Fixture must really be scrolled');
+
+  await flip(/隐藏会话/);
+  const css = await page.evaluate(cssState);
+  check('hidden-motion checkbox restores hidden animation', css.hidden, native.hidden);
+  check('hidden-motion checkbox leaves visible animation untouched', css.visible, native.visible);
+  await flip(/隐藏会话/);
+  await flip(/启用优化/);
+  check('disable restores all native computed CSS', await page.evaluate(cssState), native);
+  await flip(/启用优化/);
+  await assertOptimized(native);
+  check('option changes preserve messages, draft, selection, focus and scroll', await page.evaluate(() => fixture.snapshot()), snapshot);
+  check('option changes preserve original DOM nodes', await page.evaluate(() => fixture.sameNodes()), true);
+
+  const rapid = await page.evaluate(async () => {
+    for (let i=0;i<24;i++) {
+      document.querySelector('#tool-toggle').click();
+      document.querySelector('#project-toggle').click();
+    }
+    document.querySelector('#tool-toggle').click();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const expanded=document.querySelector('.tool-activity-collapse').getBoundingClientRect().height;
+    document.querySelector('#tool-toggle').click();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    return {expanded,collapsed:document.querySelector('.tool-activity-collapse').getBoundingClientRect().height,toolExpanded:document.querySelector('#tool-toggle').getAttribute('aria-expanded'),projectExpanded:document.querySelector('#project-toggle').getAttribute('aria-expanded'),state:fixture.snapshot()};
+  });
+  assert.ok(rapid.expanded > 20 && rapid.collapsed < 1, 'Rapid tool toggles end at real expanded/collapsed geometry: '+JSON.stringify(rapid));
+  check('rapid toggles restore expected state', [rapid.toolExpanded,rapid.projectExpanded], ['false','true']);
+  check('rapid toggles preserve messages/draft/focus/scroll', rapid.state, snapshot);
+
+  const phase = await page.evaluate(async () => {
+    const container=document.createElement('div');
+    container.style.cssText='position:fixed;left:-1000px;top:0;width:40px;height:40px';
+    const pane=document.createElement('section');
+    pane.className='session-pane';
+    pane.dataset.visible='true';
+    pane.innerHTML='<i class="activity-marker"></i>';
+    container.append(pane);
+    document.body.append(container);
+    const marker=pane.firstElementChild;
+    const frames=async count => {for(let i=0;i<count;i++) await new Promise(resolve => requestAnimationFrame(resolve));};
+    try {
+      await frames(4);
+      const animation=marker.getAnimations()[0];
+      const running=animation.currentTime;
+      pane.dataset.visible='false';
+      // Realize styles inside the content-visibility subtree before testing the pause rule.
+      const hiddenState=getComputedStyle(marker).animationPlayState;
+      await frames(2);
+      const paused=animation.currentTime;
+      await frames(4);
+      const frozen=animation.currentTime;
+      const sameHidden=marker.getAnimations()[0]===animation;
+      pane.dataset.visible='true';
+      const visibleState=getComputedStyle(marker).animationPlayState;
+      await frames(4);
+      return {running,paused,frozen,resumed:animation.currentTime,hiddenState,visibleState,sameHidden,sameVisible:marker.getAnimations()[0]===animation};
+    } finally {container.remove();}
+  });
+  check('phase probe realizes paused and running styles', [phase.hiddenState,phase.visibleState], ['paused','running']);
+  check('hidden pause preserves CSSAnimation identity', [phase.sameHidden,phase.sameVisible], [true,true]);
+  assert.ok(phase.running > 0 && Math.abs(phase.paused-phase.frozen) < 1 && phase.resumed > phase.frozen, 'Animation freezes while hidden and resumes from its phase: '+JSON.stringify(phase));
+  checks.push('hidden animation freezes and resumes without phase reset');
+
+  await page.getByRole('button', {name:/开始 10 秒采样/}).click();
+  const stop = page.getByRole('button', {name:/停止采样/});
+  await stop.waitFor();
+  await stop.click();
+  await page.getByRole('button', {name:/开始 10 秒采样/}).waitFor({state:'visible'});
+  checks.push('sample UI starts and stops without waiting ten seconds');
+  const report = await page.evaluate(async () => {
+    const {startSample}=await import('/renderer/probe.mjs');
+    return new Promise(resolve => startSample(window,resolve,{durationMs:100}));
+  });
+  check('short real-browser probe completes', report.reason, 'complete');
+  assert.ok(report.durationMs >= 80 && report.durationMs < 2_000, 'Bounded probe duration');
+  assert.ok(Object.entries(report).every(([key,value]) => key==='reason' || value===null || typeof value==='boolean' || (typeof value==='number' && Number.isFinite(value))), 'Probe exposes only numeric/boolean/null aggregates, not message content: '+JSON.stringify(report));
+  checks.push('real-browser probe contains aggregate values only');
+
+  await assertLayout('wide light');
+  const wide = await assertDock('left', '1200px with MemOS');
+  await page.locator('aside').evaluate(node => node.style.flexBasis = '380px');
+  await settle();
+  await assertDock('below-left', 'same viewport with widened sidebar');
+  await mkdir(artifacts, {recursive:true});
+  await control().click();
+  await page.getByRole('region', {name:'pi 钠引擎设置'}).waitFor({state:'detached'});
+  await page.screenshot({path:resolve(artifacts,'sodium-below-left.png'),fullPage:true});
+  await control().click();
+  await page.getByRole('region', {name:'pi 钠引擎设置'}).waitFor();
+  await page.locator('aside').evaluate(node => node.style.removeProperty('flex-basis'));
+  await settle();
+  const restored = await assertDock('left', 'restored sidebar');
+  check('restored sidebar returns the same button position', restored.left, wide.left);
+  await mkdir(artifacts, {recursive:true});
+  await page.screenshot({path:resolve(artifacts,'sodium-wide.png'),fullPage:true});
+  await page.evaluate(() => document.documentElement.dataset.theme='dark');
+  await assertLayout('wide dark');
+  await page.setViewportSize({width:390,height:844});
+  await settle();
+  await assertLayout('390px dark');
+  await assertDock('below', '390px viewport');
+  await page.screenshot({path:resolve(artifacts,'sodium-narrow.png'),fullPage:true});
+  await page.evaluate(() => document.documentElement.dataset.theme='light');
+  await assertLayout('390px light');
+  await page.setViewportSize({width:1200,height:880});
+  await settle();
+  await page.evaluate(() => {
+    document.querySelector('#draft').focus();
+    document.querySelector('#draft').setSelectionRange(3,9);
+    document.querySelector('#messages').scrollTop=360;
+  });
+  const beforeUnload = await page.evaluate(() => fixture.snapshot());
+  await page.evaluate(() => fixture.unload());
+  check('unload removes owned optimization style', await page.locator('style[data-pi-sodium-engine]').count(), 0);
+  check('unload removes SDK style', await page.locator('style[data-fixture-sdk-style]').count(), 0);
+  check('unload removes dock spacing stylesheet', await page.locator('style[data-pi-sodium-dock]').count(), 0);
+  check('unload removes registered control', await page.evaluate(() => fixture.slots()), 0);
+  check('unload closes SDK layer', await page.evaluate(() => fixture.layers()), 0);
+  check('unload restores native computed transitions and animations', await page.evaluate(cssState), native);
+  check('unload preserves user state', await page.evaluate(() => fixture.snapshot()), beforeUnload);
+  check('unload preserves message/draft nodes', await page.evaluate(() => fixture.sameNodes()), true);
+
+  for (let i=0;i<3;i++) {
+    await page.evaluate(() => fixture.load());
+    await control().waitFor();
+    await control().click();
+    await page.getByRole('region', {name:'pi 钠引擎设置'}).waitFor();
+    // Repeated onLoad must dispose the prior instance instead of accumulating slots/styles.
+    await page.evaluate(() => fixture.load());
+    await control().waitFor();
+    check('repeat '+i+': reload closes old SDK layer', await page.evaluate(() => fixture.layers()), 0);
+    check('repeat '+i+': exactly one control', await control().count(), 1);
+    check('repeat '+i+': exactly one owned style', await page.locator('style[data-pi-sodium-engine]').count(), 1);
+    await page.evaluate(() => fixture.unload());
+    await page.evaluate(() => fixture.unload());
+    check('repeat '+i+': unload is idempotent', await page.evaluate(() => fixture.slots()), 0);
+    check('repeat '+i+': style removed', await page.locator('style[data-pi-sodium-engine]').count(), 0);
+  }
+  check('no lifecycle ever duplicated the slot', await page.evaluate(() => fixture.maxSlots()), 1);
+  check('no browser page errors', pageErrors, []);
+  check('no browser console errors', consoleMessages.filter(message => message.type==='error'), []);
+  console.log(JSON.stringify({ok:true,scope:'source-selector fixture, not installed PI',checks:checks.length,elapsedMs:Math.round(performance.now()-started),artifacts:['test/artifacts/sodium-wide.png','test/artifacts/sodium-below-left.png','test/artifacts/sodium-narrow.png'],console:consoleMessages},null,2));
+} catch (error) {
+  console.error(error.stack || error);
+  console.error(JSON.stringify({ok:false,checks,console:consoleMessages,pageErrors},null,2));
+  process.exitCode=1;
+} finally {
+  console.log('cleanup: closing context at '+Math.round(performance.now()-started)+' ms');
+  try { await context?.close(); await browser?.close(); }
+  finally {
+    console.log('cleanup: closing server at '+Math.round(performance.now()-started)+' ms');
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    clearTimeout(deadline);
+    console.log('cleanup: complete at '+Math.round(performance.now()-started)+' ms');
+  }
+}

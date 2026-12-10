@@ -1,0 +1,32 @@
+# Local dependencies, generated checks and caches
+node_modules/
+Temp/
+test/artifacts/
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store
+Thumbs.db
+
+# Credentials and machine-specific configuration
+.env
+.env.*
+!.env.example
+!.env.sample
+.npmrc
+.pypirc
+*.local
+*.local.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite*
+*.db
+
+# Publish only the current rebuilt plugin, not legacy binary bundles
+dist/**/*.zip
+dist/**/*.piplug
+dist/**/*.piplug.sha256
+!dist/local.pi-sodium-engine-0.1.4.piplug
+!dist/local.pi-sodium-engine-0.1.4.piplug.sha256

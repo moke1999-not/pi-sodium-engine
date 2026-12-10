@@ -1,0 +1,198 @@
+{
+  "base": "65448521608a8f7ae136c138682a510f7763e47a",
+  "cssRoot": "D:\\Documents\\hermes task\\worktrees\\pi-sodium-lifecycle\\apps\\desktop\\out\\renderer",
+  "results": [
+    {
+      "ok": true,
+      "baseline": true,
+      "checks": 67,
+      "failures": [],
+      "measurements": {
+        "WorkingIndicator": {
+          "timers": 1,
+          "hiddenCallbacks": 3,
+          "hiddenCommits": 3,
+          "collapsedCallbacks": 2,
+          "revealed": "24s"
+        },
+        "WorkingIndicator-fallback": {
+          "timers": 1,
+          "hiddenCallbacks": 3,
+          "hiddenCommits": 3,
+          "collapsedCallbacks": 2,
+          "revealed": "4s"
+        },
+        "RunActivityIndicator": {
+          "timers": 1,
+          "hiddenCallbacks": 3,
+          "hiddenCommits": 3,
+          "collapsedCallbacks": 2,
+          "revealed": "24s"
+        },
+        "TurnProcess": {
+          "timers": 1,
+          "hiddenCallbacks": 3,
+          "hiddenCommits": 3,
+          "collapsedCallbacks": 2,
+          "revealed": "24s"
+        },
+        "ActivityGroup": {
+          "timers": 2,
+          "hiddenCallbacks": 6,
+          "hiddenCommits": 3,
+          "collapsedCallbacks": 4,
+          "revealed": "1 subagent · 0/1 finished · 24s"
+        },
+        "delegation-node": {
+          "timers": 1,
+          "hiddenCallbacks": 3,
+          "hiddenCommits": 3,
+          "collapsedCallbacks": 2,
+          "revealed": "24s"
+        },
+        "resetActivity": "0s",
+        "disclosureMotion": {
+          "transition": {
+            "property": "transform",
+            "duration": "0.15s",
+            "timing": "cubic-bezier(0.22, 1, 0.36, 1)"
+          },
+          "bodyRetained": true,
+          "expanded": "true"
+        },
+        "completedTopology": "1 subagent · 1/1 finished · 29s",
+        "panes": {
+          "initialPaneTimers": 2,
+          "paneCallbacks": 6,
+          "a": "13s",
+          "b": "43s"
+        },
+        "inspector": {
+          "requests": [
+            "timing-A",
+            "timing-B",
+            "timing-C",
+            "timing-D"
+          ],
+          "immediateElapsedMs": 75000,
+          "expectedElapsedMs": 95000,
+          "modelResponseMs": 9000
+        },
+        "motion": {
+          "sidebar": {
+            "name": "sidebar-status-breathe",
+            "iterations": "2",
+            "duration": "1.6s"
+          },
+          "banner": {
+            "name": "pulse-soft",
+            "iterations": "2",
+            "duration": "1.2s"
+          },
+          "working": {
+            "name": "working-indicator-dot",
+            "iterations": "infinite"
+          }
+        }
+      },
+      "callbacks": 51,
+      "commits": 223
+    },
+    {
+      "ok": true,
+      "baseline": false,
+      "checks": 94,
+      "failures": [],
+      "measurements": {
+        "WorkingIndicator": {
+          "timers": 1,
+          "hiddenCallbacks": 0,
+          "hiddenCommits": 0,
+          "collapsedCallbacks": 0,
+          "revealed": "36s"
+        },
+        "WorkingIndicator-fallback": {
+          "timers": 1,
+          "hiddenCallbacks": 0,
+          "hiddenCommits": 0,
+          "collapsedCallbacks": 0,
+          "revealed": "16s"
+        },
+        "RunActivityIndicator": {
+          "timers": 1,
+          "hiddenCallbacks": 0,
+          "hiddenCommits": 0,
+          "collapsedCallbacks": 0,
+          "revealed": "36s"
+        },
+        "TurnProcess": {
+          "timers": 1,
+          "hiddenCallbacks": 0,
+          "hiddenCommits": 0,
+          "collapsedCallbacks": 0,
+          "revealed": "36s"
+        },
+        "ActivityGroup": {
+          "timers": 2,
+          "hiddenCallbacks": 0,
+          "hiddenCommits": 0,
+          "collapsedCallbacks": 0,
+          "revealed": "1 subagent · 0/1 finished · 36s"
+        },
+        "delegation-node": {
+          "timers": 1,
+          "hiddenCallbacks": 0,
+          "hiddenCommits": 0,
+          "collapsedCallbacks": 0,
+          "revealed": "36s"
+        },
+        "resetActivity": "5s",
+        "disclosureMotion": {
+          "transition": {
+            "property": "transform",
+            "duration": "0.15s",
+            "timing": "cubic-bezier(0.22, 1, 0.36, 1)"
+          },
+          "bodyRetained": true,
+          "expanded": "true"
+        },
+        "completedTopology": "1 subagent · 1/1 finished · 29s",
+        "panes": {
+          "initialPaneTimers": 1,
+          "paneCallbacks": 3,
+          "a": "25s",
+          "b": "55s"
+        },
+        "inspector": {
+          "requests": [
+            "timing-A",
+            "timing-B",
+            "timing-C",
+            "timing-D"
+          ],
+          "immediateElapsedMs": 95000,
+          "expectedElapsedMs": 95000,
+          "modelResponseMs": 9000
+        },
+        "motion": {
+          "sidebar": {
+            "name": "sidebar-status-breathe",
+            "iterations": "2",
+            "duration": "1.6s"
+          },
+          "banner": {
+            "name": "pulse-soft",
+            "iterations": "2",
+            "duration": "1.2s"
+          },
+          "working": {
+            "name": "working-indicator-dot",
+            "iterations": "infinite"
+          }
+        }
+      },
+      "callbacks": 19,
+      "commits": 217
+    }
+  ]
+}

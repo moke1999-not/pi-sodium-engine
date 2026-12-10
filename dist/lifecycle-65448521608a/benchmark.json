@@ -1,0 +1,14 @@
+{
+  "scope": "pure tool-presentation compute; synthetic immutable IPC-shaped messages, not app FPS",
+  "toolArgsJsonCodeUnits": 298113,
+  "updates": 120,
+  "rounds": 5,
+  "baseline": {
+    "medianTotalMs": 53.45490000000001,
+    "medianP95Ms": 0.7488999999999919
+  },
+  "optimized": {
+    "medianTotalMs": 1.156100000000265,
+    "medianP95Ms": 0.006300000000010186
+  }
+}
