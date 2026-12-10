@@ -153,7 +153,7 @@ const styles = ".sodium-control{display:inline-flex;align-items:center;font-size
 ".sodium-sampling{margin-top:18px;padding-top:16px;border-top:1px solid var(--ds-border,#b8b8b8)}.sodium-report{margin:10px 0}.sodium-panel small,.sodium-boundary{font-size:11px;line-height:1.6}.sodium-boundary{margin-top:16px!important}.sodium-report dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:8px 0}.sodium-report dd{margin:0;font-variant-numeric:tabular-nums}";
 
 // The slot can paint outside its composer, but only the host dock can reserve height.
-const dockSpacing = `.composer-dock-docked > .composer-stack:has(.sodium-control[data-placement="below-left"]),.composer-dock-docked > .composer-stack:has(.sodium-control[data-placement="below"]) { padding-bottom: ${launcherHeight + edgeInset + 4}px; }`;
+const dockSpacing = `.composer-dock-docked .sodium-control[data-placement="inline"] { position: absolute; } .composer-dock-docked > .composer-stack:has(.sodium-control[data-placement="below-left"]),.composer-dock-docked > .composer-stack:has(.sodium-control[data-placement="below"]) { padding-bottom: ${launcherHeight + edgeInset + 4}px; }`;
 
 export function onLoad(pi) {
   onUnload();

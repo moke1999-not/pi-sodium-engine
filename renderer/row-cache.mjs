@@ -10,14 +10,15 @@ function hasRowMarker(node) {
 }
 
 function subtreeHasRowMarker(node) {
-  return hasRowMarker(node) || typeof node?.querySelector === "function" && Boolean(node.querySelector(ROW_SELECTOR));
+  return hasRowMarker(node) || Boolean(node?.firstElementChild && node.querySelector(ROW_SELECTOR));
 }
 
 function touchesRows(records) {
   return records.some(record => {
     if (record.type === "attributes") return true;
     if (record.type !== "childList") return false;
-    for (const node of [...record.addedNodes, ...record.removedNodes]) if (subtreeHasRowMarker(node)) return true;
+    for (const node of record.addedNodes) if (subtreeHasRowMarker(node)) return true;
+    for (const node of record.removedNodes) if (subtreeHasRowMarker(node)) return true;
     return false;
   });
 }
@@ -47,7 +48,10 @@ export function installRowObservationCache(env = globalThis) {
   };
   // Root observers cannot see removal of their own container from the document.
   const removals = new MutationObserverCtor(records => {
-    if (disposed || !records.some(record => [...record.removedNodes].some(node => node.nodeType === 1))) return;
+    if (disposed || !records.some(record => {
+      for (const node of record.removedNodes) if (node.nodeType === 1) return true;
+      return false;
+    })) return;
     for (const root of roots.keys()) if (!root.isConnected || root.getRootNode() !== document) release(root);
   });
   const invalidate = (entry, records) => {

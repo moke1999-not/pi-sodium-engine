@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8 — 2026-12-11
+
+- Skip descendant selector queries for leaf mutations and traverse mutation node lists directly. Keep row-marker invalidation, cache hits and detached root cleanup.
+- Cover inline leaf replacement and nested row mutations. In a separate switch diagnostic, descendant queries fell from 156 to 12 across 18 switches; six timing pairs showed comparable warm switch latency.
+- Keep the docked launcher out of inline layout during initial placement. Three isolated trials removed its redundant mount resize notification; the native notification during narrow-window spacing remains. Preserve the non-docked inline fallback.
+
 ## 0.1.7 — 2026-12-10
 
 - Release transcript root references and observers after containers leave the document. Keep connected hidden sessions and same-turn reparenting cached; use native queries outside the observed document.

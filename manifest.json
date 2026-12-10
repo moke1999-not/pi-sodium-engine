@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "local.pi-sodium-engine",
   "name": "pi 钠引擎",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Cache PI transcript row queries, pause known decorative animations only in hidden session panes, and provide opt-in local performance sampling. Preserves visible transitions, messages, drafts and host subscriptions.",
   "main": "main.mjs",
   "renderer": "renderer/index.mjs",

@@ -123,6 +123,38 @@ try {
     check("adopted roots delegate without retaining the other document", boundaries.adopted, true);
     check("shadow roots bypass caching outside removal observation", boundaries.shadow, true);
     check("unmarked roots release cached state on the next row query", boundaries.unmarked, true);
+    const mutationWork = await page.evaluate(async () => {
+      const root = probe.root(1), row = root.firstElementChild;
+      row.append(document.createElement("b"));
+      const rows = () => root.querySelectorAll(probe.selector);
+      const first = rows();
+      const original = Element.prototype.querySelector;
+      let scans = 0;
+      Element.prototype.querySelector = function (selector) {
+        if (selector === probe.selector) scans++;
+        return original.apply(this, arguments);
+      };
+      try {
+        row.lastElementChild.replaceWith(document.createElement("em"));
+        const sameRows = rows() === first;
+        const leafScans = scans;
+        const wrapper = document.createElement("section");
+        wrapper.innerHTML = '<div><p data-minimap-id="nested"></p></div>';
+        const fragment = document.createDocumentFragment();
+        fragment.append(wrapper);
+        root.append(fragment);
+        const inserted = rows().length === 2 && rows()[1].dataset.minimapId === "nested";
+        wrapper.remove();
+        const removed = rows().length === 1 && rows()[0] === row;
+        return { sameRows, leafScans, inserted, removed };
+      } finally {
+        Element.prototype.querySelector = original;
+        root.remove();
+        await probe.settle();
+      }
+    });
+    check("inline leaf replacement skips descendant scans and keeps cached rows", [mutationWork.leafScans, mutationWork.sameRows], [0, true]);
+    check("nested marker insertion and removal still rebuild rows", [mutationWork.inserted, mutationWork.removed], [true, true]);
     const capacity = await page.evaluate(async () => {
       const roots = Array.from({ length: 33 }, () => probe.root(1));
       for (const root of roots) root.querySelectorAll(probe.selector);

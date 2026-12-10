@@ -377,6 +377,21 @@ try {
     check('repeat '+i+': unload is idempotent', await page.evaluate(() => fixture.slots()), 0);
     check('repeat '+i+': style removed', await page.locator('style[data-pi-sodium-engine]').count(), 0);
   }
+  await page.evaluate(() => {
+    document.querySelector(".composer-dock-docked").classList.remove("composer-dock-docked");
+    fixture.load();
+  });
+  try {
+    await control().waitFor();
+    await settle();
+    const fallback = await page.evaluate(() => {
+      const control = document.querySelector(".sodium-control");
+      return [control.dataset.placement, getComputedStyle(control).position];
+    });
+    check("non-docked hosts retain the inline fallback", fallback, ["inline", "static"]);
+  } finally {
+    await page.evaluate(() => { fixture.unload(); document.querySelector(".composer-dock").classList.add("composer-dock-docked"); });
+  }
   const retainedWrapper = await page.evaluate(() => {
     fixture.load();
     const proto = Element.prototype;
