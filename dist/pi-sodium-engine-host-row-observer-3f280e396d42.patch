@@ -1,0 +1,274 @@
+diff --git a/apps/desktop/src/features/chat/transcript/hooks/useTranscriptHistoryPaging.ts b/apps/desktop/src/features/chat/transcript/hooks/useTranscriptHistoryPaging.ts
+index 5b004a68561690ee5e61e41b522cd8478518aea3..15adba5fef3f5cb33cfb8705a17784f09a48d5e1 100644
+--- a/apps/desktop/src/features/chat/transcript/hooks/useTranscriptHistoryPaging.ts
++++ b/apps/desktop/src/features/chat/transcript/hooks/useTranscriptHistoryPaging.ts
+@@ -31,6 +31,21 @@ const layoutChanged = (held: Hold, sourceHead: string | undefined) =>
+   held.height !== held.scroller.scrollHeight || held.viewport !== held.scroller.clientHeight ||
+   held.alignedHead !== sourceHead;
+ 
++const ROW_SELECTOR = "[data-message-id], [data-minimap-id]";
++
++/** Whether a DOM mutation could add, remove or re-tag a transcript row. */
++function touchesRows(records: MutationRecord[]) {
++  for (const record of records) {
++    if (record.type === "attributes") return true;
++    for (const list of [record.addedNodes, record.removedNodes]) {
++      for (const node of list) {
++        if (node instanceof Element && (node.matches(ROW_SELECTOR) || node.querySelector(ROW_SELECTOR))) return true;
++      }
++    }
++  }
++  return false;
++}
++
+ function messageRow(content: HTMLElement, position: TranscriptReadingPosition) {
+   const id = CSS.escape(position.messageId ?? "");
+   return content.querySelector<HTMLElement>(`[data-message-id="${id}"]`)
+@@ -57,8 +72,15 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
+   // Request ownership ends after settlement; reading ownership lasts until
+   // explicit navigation, follow, hide, or unmount takes the viewport back.
+   const readingRef = useRef<Hold | null>(null);
+-  const resizeRef = useRef<ResizeObserver | null>(null);
+   const observedRowsRef = useRef(new Set<HTMLElement>());
++  // Streaming re-renders the transcript every frame while the row set stays
++  // the same. Row mutations sync the ResizeObserver membership immediately;
++  // takeRecords() covers the pre-paint layout-effect window.
++  const rowMutationsRef = useRef<{
++    observer: MutationObserver;
++    content: HTMLElement;
++    syncRows: () => void;
++  } | null>(null);
+   const inFlightRef = useRef(false);
+   const frameRef = useRef(0);
+   const autoBlockedRef = useRef(false);
+@@ -241,10 +263,24 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
+     });
+     observer.observe(content, { box: "border-box" });
+     observer.observe(scroller, { box: "border-box" });
+-    resizeRef.current = observer;
++    const syncRows = () => {
++      const rows = new Set(content.querySelectorAll<HTMLElement>(ROW_SELECTOR));
++      for (const row of observedRowsRef.current) if (!rows.has(row)) observer.unobserve(row);
++      for (const row of rows) if (!observedRowsRef.current.has(row)) observer.observe(row, { box: "border-box" });
++      observedRowsRef.current = rows;
++    };
++    const rowMutations = new MutationObserver((records) => {
++      if (touchesRows(records)) syncRows();
++    });
++    rowMutations.observe(content, {
++      childList: true, subtree: true, attributes: true, attributeFilter: ["data-message-id", "data-minimap-id"],
++    });
++    rowMutationsRef.current = { observer: rowMutations, content, syncRows };
++    syncRows();
+     return () => {
+       observer.disconnect();
+-      resizeRef.current = null;
++      rowMutations.disconnect();
++      rowMutationsRef.current = null;
+       observedRowsRef.current.clear();
+     };
+   }, [contentRef, readingHold, restore, scrollRef]);
+@@ -253,13 +289,10 @@ export function useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sou
+   // Observe row boxes too, and repair the anchor in this pre-paint delivery,
+   // rather than scheduling a correction for the next painted frame.
+   useLayoutEffect(() => {
+-    const observer = resizeRef.current;
+-    const content = contentRef.current;
+-    if (!observer || !content) return;
+-    const rows = new Set(content.querySelectorAll<HTMLElement>("[data-message-id], [data-minimap-id]"));
+-    for (const row of observedRowsRef.current) if (!rows.has(row)) observer.unobserve(row);
+-    for (const row of rows) if (!observedRowsRef.current.has(row)) observer.observe(row, { box: "border-box" });
+-    observedRowsRef.current = rows;
++    const mutations = rowMutationsRef.current;
++    if (mutations?.content === contentRef.current && touchesRows(mutations.observer.takeRecords())) {
++      mutations.syncRows();
++    }
+   });
+ 
+   useLayoutEffect(() => () => dropHold(), [dropHold]);
+diff --git a/apps/desktop/test/fixtures/transcript-row-observation.tsx b/apps/desktop/test/fixtures/transcript-row-observation.tsx
+new file mode 100644
+index 000000000..99cc9c619
+--- /dev/null
++++ b/apps/desktop/test/fixtures/transcript-row-observation.tsx
+@@ -0,0 +1,128 @@
++import { StrictMode, useRef, useState } from "react";
++import { createRoot } from "react-dom/client";
++import { flushSync } from "react-dom";
++import { useTranscriptHistoryPaging } from "../../src/features/chat/transcript/hooks/useTranscriptHistoryPaging";
++
++// Pass-through spies: membership is inspected, but Chromium delivers all resizes.
++const memberships = new Map<ResizeObserver, Set<Element>>();
++const NativeResizeObserver = window.ResizeObserver;
++window.ResizeObserver = class extends NativeResizeObserver {
++  constructor(callback: ResizeObserverCallback) { super(callback); memberships.set(this, new Set()); }
++  observe(target: Element, options?: ResizeObserverOptions) { memberships.get(this)!.add(target); super.observe(target, options); }
++  unobserve(target: Element) { memberships.get(this)!.delete(target); super.unobserve(target); }
++  disconnect() { memberships.get(this)!.clear(); super.disconnect(); }
++};
++const selector = "[data-message-id], [data-minimap-id]";
++let scans = 0;
++const query = Element.prototype.querySelectorAll;
++Element.prototype.querySelectorAll = function (this: Element, selectors: string) {
++  if (this.id === "content" && selectors === selector) scans++;
++  return query.call(this, selectors);
++} as typeof query;
++const failures: string[] = [];
++window.addEventListener("error", e => { failures.push(e.message); });
++let checks = 0;
++function check(ok: unknown, message: string): asserts ok {
++  checks++;
++  if (!ok) throw new Error(message);
++}
++const observed = (element: Element) => [...memberships.values()].some(set => set.has(element));
++const turn = () => new Promise<void>(resolve => setTimeout(resolve, 0));
++const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
++const painted = async () => { await frame(); await frame(); };
++const byId = (id: string) => document.getElementById(id)!;
++let updateChild: (next: number) => void;
++let parentRenders = 0;
++let canRetain = false;
++let paging: ReturnType<typeof useTranscriptHistoryPaging>;
++function Child() {
++  const [revision, setRevision] = useState(0);
++  updateChild = setRevision;
++  return <section><div key={revision} id="before" data-message-id={"before-" + revision} style={{ height: 600 }}>
++    <span id="tokens">stream</span>
++  </div></section>;
++}
++function Fixture({ extra, visible = true }: { extra: boolean; visible?: boolean }) {
++  parentRenders++;
++  const scrollRef = useRef<HTMLDivElement>(null);
++  const contentRef = useRef<HTMLDivElement>(null);
++  paging = useTranscriptHistoryPaging({ scrollRef, contentRef, visible, sourceHead: "before",
++    canRetain: () => canRetain, onStart: () => {}, onPosition: () => {}, onSettled: () => {} });
++  return <div id="scroller" ref={scrollRef} style={{ height: 300, width: 600, overflow: "auto", overflowAnchor: "none" }}>
++    <div id="content" ref={contentRef}>
++      <Child />
++      <div id="reading" data-message-id="reading" style={{ height: 200 }}>Reading anchor</div>
++      <div id="tail" data-minimap-id="tail" style={{ height: 600 }} />
++      {extra ? <div id="extra" data-message-id="extra" /> : null}
++    </div>
++  </div>;
++}
++async function run() {
++  const host = document.createElement("div"); document.body.append(host);
++  let root = createRoot(host);
++  const render = (extra = false, visible = true) => flushSync(() => root.render(
++    <StrictMode><Fixture extra={extra} visible={visible} /></StrictMode>));
++  render(); await turn();
++  check(observed(byId("before")) && observed(byId("reading")) && observed(byId("tail")), "initial rows observed");
++  const beforeStable = scans;
++  for (let n = 0; n < 100; n++) {
++    byId("tokens").firstChild!.textContent += "x";
++    render();
++  }
++  await turn();
++  check(scans === beforeStable, "streaming text and unchanged rows must not rescan history");
++  const stableScans = scans - beforeStable;
++  const prose = document.createElement("p"); prose.textContent = "inline Markdown";
++  byId("before").append(prose); await turn();
++  check(scans === beforeStable, "Markdown descendants without row markers do not rescan");
++
++  render(true);
++  check(observed(byId("extra")), "parent commit observes inserted row before leaving layout effects");
++  const extra = byId("extra"); render(false);
++  check(!observed(extra), "parent commit releases removed row");
++  const old = byId("before"), renders = parentRenders;
++  flushSync(() => updateChild(1)); await turn();
++  check(parentRenders === renders, "replacement is a child-only commit");
++  check(observed(byId("before")) && !observed(old), "child-only replacement updates row membership without parent render");
++
++  const dynamic = document.createElement("div"); dynamic.id = "dynamic";
++  byId("content").append(dynamic); await turn();
++  check(!observed(dynamic), "unmarked content is not a row");
++  dynamic.dataset.messageId = "dynamic"; await turn();
++  check(observed(dynamic), "adding a row marker observes the node");
++  delete dynamic.dataset.messageId; await turn();
++  check(!observed(dynamic), "removing the final row marker releases the node");
++  dynamic.dataset.minimapId = "dynamic"; await turn();
++  check(observed(dynamic), "minimap-only rows are observed");
++  const wrapper = document.createElement("section"), nested = document.createElement("div");
++  nested.dataset.messageId = "nested"; wrapper.append(nested); byId("content").append(wrapper); await turn();
++  check(observed(nested), "rows in an inserted subtree are observed");
++  wrapper.remove(); dynamic.remove(); await turn();
++  check(!observed(nested) && !observed(dynamic), "removed subtrees release row observations");
++
++  await painted(); canRetain = true;
++  const scroller = byId("scroller"); scroller.scrollTop = 620; paging.track();
++  const offset = () => byId("reading").getBoundingClientRect().top - scroller.getBoundingClientRect().top;
++  const anchor = offset(), height = scroller.scrollHeight;
++  // The new child row grows while another shrinks: container size stays equal.
++  byId("before").style.height = "680px"; byId("tail").style.height = "520px";
++  await painted();
++  check(scroller.scrollHeight === height, "balanced resize leaves container height unchanged");
++  const drift = Math.abs(offset() - anchor);
++  check(drift <= 1, "native row ResizeObserver preserves reading anchor after child-only replacement");
++  render(false, false); await turn();
++  canRetain = false; render(); await turn();
++  check(observed(byId("before")), "hide and reveal retains observation");
++  const detached = byId("content");
++  flushSync(() => root.unmount()); await turn();
++  check([...memberships.values()].every(set => set.size === 0), "unmount disconnects every resize observation");
++  const scansAtUnmount = scans;
++  const late = document.createElement("div"); late.dataset.messageId = "late"; detached.append(late); await turn();
++  check(!observed(late) && scans === scansAtUnmount, "unmount disconnects mutation observation");
++  root = createRoot(host); render(); await turn();
++  check(observed(byId("reading")), "remount establishes fresh observers");
++  flushSync(() => root.unmount()); host.remove();
++  check(failures.length === 0, "no browser or ResizeObserver loop errors: " + failures.join("; "));
++  return { checks, stableUpdates: 100, stableScans, anchorDrift: drift, scans };
++}
++Object.assign(window, { rowObservationProbe: { run } });
+diff --git a/apps/desktop/test/transcript-row-observation.test.mjs b/apps/desktop/test/transcript-row-observation.test.mjs
+new file mode 100644
+index 000000000..9b0d63a04
+--- /dev/null
++++ b/apps/desktop/test/transcript-row-observation.test.mjs
+@@ -0,0 +1,46 @@
++import assert from "node:assert/strict";
++import { execFile } from "node:child_process";
++import { mkdtemp, rm, writeFile } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import test from "node:test";
++import { promisify } from "node:util";
++import { build } from "esbuild";
++import { repositoryRoot, resolveElectronBinary } from "../../../scripts/e2e/boot.mjs";
++
++test("streaming row observation preserves membership, reading position and disposal", {
++  skip: process.platform === "linux" && !process.env.DISPLAY && "Electron requires a display",
++}, async () => {
++  const root = repositoryRoot(), desktop = join(root, "apps/desktop");
++  const temp = await mkdtemp(join(process.env.PI_SCRATCH_DIR || tmpdir(), "pi-row-observation-"));
++  try {
++    await build({ entryPoints: [join(desktop, "test/fixtures/transcript-row-observation.tsx")],
++      outfile: join(temp, "renderer.js"), bundle: true, platform: "browser", format: "esm", jsx: "automatic",
++      define: { "process.env.NODE_ENV": '"development"' }, logLevel: "error" });
++    await writeFile(join(temp, "index.html"), '<!doctype html><meta charset="utf-8"><script type="module" src="renderer.js"></script>');
++    await writeFile(join(temp, "main.cjs"), `
++      const { app, BrowserWindow } = require("electron");
++      const { join } = require("node:path");
++      app.setPath("userData", join(__dirname, "profile"));
++      app.whenReady().then(async () => {
++        const win = new BrowserWindow({ show: false, width: 800, height: 700,
++          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, offscreen: true, backgroundThrottling: false } });
++        win.webContents.setFrameRate(60);
++        win.webContents.on("console-message", e => { if (e.level === "error") console.error(e.message); });
++        await win.loadFile(join(__dirname, "index.html"));
++        const result = await win.webContents.executeJavaScript("window.rowObservationProbe.run()");
++        console.log("ROWS " + JSON.stringify(result));
++      }).then(() => app.exit(0), error => { console.error(error.stack || error); app.exit(1); });
++    `);
++    const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
++    const { stdout } = await promisify(execFile)(process.env.PI_TEST_ELECTRON || resolveElectronBinary(root).electronBinary,
++      [join(temp, "main.cjs")], { env, windowsHide: true, timeout: 45_000 });
++    const line = stdout.split("\n").find(line => line.startsWith("ROWS "));
++    assert.ok(line, stdout);
++    const result = JSON.parse(line.slice(5));
++    assert.ok(result.checks >= 20);
++    assert.equal(result.stableScans, 0);
++    assert.ok(result.anchorDrift <= 1);
++    console.log(result);
++  } finally { await rm(temp, { recursive: true, force: true, maxRetries: 5 }); }
++});

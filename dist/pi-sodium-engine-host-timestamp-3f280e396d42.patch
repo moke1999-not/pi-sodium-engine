@@ -1,0 +1,133 @@
+diff --git a/apps/desktop/src/features/chat/transcript/shared.tsx b/apps/desktop/src/features/chat/transcript/shared.tsx
+index 5072e4fe6..c8782bcf1 100644
+--- a/apps/desktop/src/features/chat/transcript/shared.tsx
++++ b/apps/desktop/src/features/chat/transcript/shared.tsx
+@@ -77,6 +77,32 @@ export function useMessageRevealRequest(messageId: string) {
+  * Format a message timestamp for the toolbar.
+  * Today → HH:mm:ss; other days → YYYY-MM-DD HH:mm:ss.
+  */
++const TIME_OPTIONS: Intl.DateTimeFormatOptions = {
++  hour: "2-digit",
++  minute: "2-digit",
++  second: "2-digit",
++  hour12: false,
++};
++const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
++  year: "numeric",
++  month: "2-digit",
++  day: "2-digit",
++  ...TIME_OPTIONS,
++};
++// Every transcript row formats its timestamp on render; constructing a
++// formatter per call dominated session-switch re-render cost.
++const messageTimeFormatters = new Map<string, Intl.DateTimeFormat>();
++
++function messageTimeFormatter(locale: string, withDate: boolean): Intl.DateTimeFormat {
++  const key = (withDate ? "d:" : "t:") + locale;
++  let formatter = messageTimeFormatters.get(key);
++  if (!formatter) {
++    formatter = new Intl.DateTimeFormat(locale, withDate ? DATE_TIME_OPTIONS : TIME_OPTIONS);
++    messageTimeFormatters.set(key, formatter);
++  }
++  return formatter;
++}
++
+ export function formatMessageTime(iso: string, locale: string): string {
+   const date = new Date(iso);
+   if (Number.isNaN(date.getTime())) return "";
+@@ -85,23 +111,7 @@ export function formatMessageTime(iso: string, locale: string): string {
+     date.getFullYear() === now.getFullYear() &&
+     date.getMonth() === now.getMonth() &&
+     date.getDate() === now.getDate();
+-  if (isToday) {
+-    return date.toLocaleTimeString(locale, {
+-      hour: "2-digit",
+-      minute: "2-digit",
+-      second: "2-digit",
+-      hour12: false,
+-    });
+-  }
+-  return date.toLocaleString(locale, {
+-    year: "numeric",
+-    month: "2-digit",
+-    day: "2-digit",
+-    hour: "2-digit",
+-    minute: "2-digit",
+-    second: "2-digit",
+-    hour12: false,
+-  });
++  return messageTimeFormatter(locale, !isToday).format(date);
+ }
+ 
+ export function MessageTimestamp({ createdAt }: { createdAt?: string }) {
+diff --git a/apps/desktop/test/message-timestamp-format.test.mjs b/apps/desktop/test/message-timestamp-format.test.mjs
+new file mode 100644
+index 000000000..6d1db11fa
+--- /dev/null
++++ b/apps/desktop/test/message-timestamp-format.test.mjs
+@@ -0,0 +1,65 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { createServer } from "vite";
++import { fileURLToPath } from "node:url";
++
++/*
++ * Every transcript row renders a timestamp, so a session switch formats
++ * hundreds of them at once. formatMessageTime must keep the established
++ * output while reusing one Intl formatter per locale and shape: building a
++ * fresh formatter per call (toLocaleString with options) was the largest
++ * renderer CPU cost in the session-switch profile.
++ */
++
++const ROOT = fileURLToPath(new URL("..", import.meta.url));
++const TIME = { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false };
++const DATE_TIME = { year: "numeric", month: "2-digit", day: "2-digit", ...TIME };
++
++async function load() {
++  const server = await createServer({
++    root: ROOT, configFile: false, appType: "custom",
++    server: { middlewareMode: true, hmr: false, ws: false },
++    esbuild: { jsx: "automatic" },
++    // Read workspace packages from source so the test does not depend on built dist/.
++    resolve: { alias: [
++      { find: /^@pi-desktop\/shared$/, replacement: fileURLToPath(new URL("../../../packages/shared/src/index.ts", import.meta.url)) },
++      { find: /^@pi-desktop\/i18n$/, replacement: fileURLToPath(new URL("../../../packages/i18n/src/index.ts", import.meta.url)) },
++      { find: /^@pi-desktop\/plugin-sdk$/, replacement: fileURLToPath(new URL("../../../packages/plugin-sdk/src/index.ts", import.meta.url)) },
++    ] },
++    optimizeDeps: { noDiscovery: true, include: [] },
++  });
++  try {
++    return (await server.ssrLoadModule("/src/features/chat/transcript/shared.tsx")).formatMessageTime;
++  } finally {
++    await server.close();
++  }
++}
++
++test("message timestamps keep their format and reuse cached formatters", async () => {
++  const formatMessageTime = await load();
++  const today = new Date(); today.setHours(9, 5, 7, 0);
++  const older = new Date("2024-02-29T23:59:58");
++  for (const locale of ["en", "zh-CN", "zh-TW"]) {
++    assert.equal(formatMessageTime(today.toISOString(), locale), today.toLocaleTimeString(locale, TIME));
++    assert.equal(formatMessageTime(older.toISOString(), locale), older.toLocaleString(locale, DATE_TIME));
++  }
++  assert.equal(formatMessageTime("not a date", "en"), "");
++
++  // Date#toLocaleString/toLocaleTimeString with options construct a new
++  // Intl.DateTimeFormat inside the engine on every call.
++  const proto = Date.prototype;
++  const originals = { toLocaleString: proto.toLocaleString, toLocaleTimeString: proto.toLocaleTimeString };
++  let perCall = 0;
++  for (const name of Object.keys(originals)) {
++    proto[name] = function (...args) { perCall++; return originals[name].apply(this, args); };
++  }
++  try {
++    for (let n = 0; n < 200; n++) {
++      formatMessageTime(today.toISOString(), "en");
++      formatMessageTime(older.toISOString(), "en");
++    }
++  } finally {
++    Object.assign(proto, originals);
++  }
++  assert.equal(perCall, 0, "timestamps must reuse cached formatters instead of Date#toLocale*");
++});
