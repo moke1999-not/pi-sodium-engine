@@ -33,7 +33,7 @@ export function createEngine(env = window) {
   let options = normalizeOptions(raw);
   let disposed = false;
   const style = env.document.createElement("style");
-  style.setAttribute("data-pi-sodium-engine", "0.1.6");
+  style.setAttribute("data-pi-sodium-engine", "0.1.7");
   style.textContent = buildHostCss(options);
   // injectStyle is intentionally slot-scoped. This owned node is an explicit
   // host-DOM compatibility layer under the trusted renderer.extension grant.

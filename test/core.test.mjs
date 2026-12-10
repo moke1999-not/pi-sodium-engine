@@ -41,6 +41,44 @@ test("timestamp cache disposal does not clobber a later patch", () => {
   Date.prototype.toLocaleString = native;
 });
 
+test("disposed timestamp wrappers stay native when retained by a later layer", () => {
+  class LocalDate extends Date {}
+  const calls = { toLocaleString: 0, toLocaleTimeString: 0 };
+  const names = Object.keys(calls);
+  for (const name of names) LocalDate.prototype[name] = function (...args) {
+    calls[name]++;
+    return Date.prototype[name].apply(this, args);
+  };
+  const date = new LocalDate(1_700_000_000_000);
+  const args = { toLocaleString: ["en", DATE_TIME], toLocaleTimeString: ["en", TIME] };
+  const expected = Object.fromEntries(names.map(name => [name, date[name](...args[name])]));
+  calls.toLocaleString = calls.toLocaleTimeString = 0;
+  const cache = installTimestampCache({ Date: LocalDate, Intl });
+  for (const name of names) date[name](...args[name]);
+  assert.equal(cache.stats().formatters, 2);
+  const later = {};
+  for (const name of names) {
+    const sodium = LocalDate.prototype[name];
+    later[name] = function (...values) { return sodium.apply(this, values); };
+    LocalDate.prototype[name] = later[name];
+  }
+  cache.dispose(); cache.dispose();
+  const disposed = cache.stats();
+  for (const name of names) {
+    assert.equal(LocalDate.prototype[name], later[name]);
+    assert.equal(date[name](...args[name]), expected[name]);
+    assert.equal(date[name](...args[name]), expected[name]);
+  }
+  assert.deepEqual(calls, { toLocaleString: 2, toLocaleTimeString: 2 });
+  assert.deepEqual(cache.stats(), disposed);
+  assert.equal(disposed.formatters, 0);
+  const reinstalled = installTimestampCache({ Date: LocalDate, Intl });
+  for (const name of names) date[name](...args[name]);
+  assert.equal(reinstalled.stats().formatters, 2);
+  reinstalled.dispose();
+  for (const name of names) assert.equal(LocalDate.prototype[name], later[name]);
+});
+
 test("engine toggles the timestamp cache with its options", () => {
   const native = Date.prototype.toLocaleString;
   const engine = createEngine(engineEnv());

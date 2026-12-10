@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7 — 2026-12-10
+
+- Release transcript root references and observers after containers leave the document. Keep connected hidden sessions and same-turn reparenting cached; use native queries outside the observed document.
+- Drop stale row NodeLists when membership changes, without waiting for another query. A shared child-list observer runs only while roots are cached, with no polling or layout reads.
+- Keep disposed timestamp wrappers in pass-through mode when another layer retains them, so unloading cannot repopulate the formatter cache.
+- Add source-module lifecycle regressions and a reproducible comparison with preserved 0.1.6 source. No installed-app memory or GPU performance claims.
+
 ## 0.1.6 — 2026-12-10
 
 - Implement transcript row-query caching in the renderer runtime, enabled by default with its own setting. Exact-selector results are invalidated by row insertion/removal and marker attribute changes; text-only streaming leaves the cache hot.

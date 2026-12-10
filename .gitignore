@@ -32,3 +32,5 @@ dist/**/*.piplug.sha256
 !dist/local.pi-sodium-engine-0.1.4.piplug.sha256
 !dist/local.pi-sodium-engine-0.1.6.piplug
 !dist/local.pi-sodium-engine-0.1.6.piplug.sha256
+!dist/local.pi-sodium-engine-0.1.7.piplug
+!dist/local.pi-sodium-engine-0.1.7.piplug.sha256

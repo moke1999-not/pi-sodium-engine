@@ -31,41 +31,55 @@ export function installRowObservationCache(env = globalThis) {
   const MutationObserverCtor = env.MutationObserver ?? globalThis.MutationObserver;
   const proto = ElementCtor?.prototype;
   const native = proto?.querySelectorAll;
-  if (typeof native !== "function" || typeof MutationObserverCtor !== "function") return unsupported();
+  const document = env.document ?? globalThis.document;
+  if (typeof native !== "function" || typeof MutationObserverCtor !== "function" || !document) return unsupported();
 
   const roots = new Map();
   const stats = { hits: 0, misses: 0, invalidations: 0 };
   let disposed = false;
+  const release = root => {
+    const entry = roots.get(root);
+    if (!entry) return;
+    entry.observer.disconnect();
+    entry.value = null;
+    roots.delete(root);
+    if (!roots.size) removals.disconnect();
+  };
+  // Root observers cannot see removal of their own container from the document.
+  const removals = new MutationObserverCtor(records => {
+    if (disposed || !records.some(record => [...record.removedNodes].some(node => node.nodeType === 1))) return;
+    for (const root of roots.keys()) if (!root.isConnected || root.getRootNode() !== document) release(root);
+  });
+  const invalidate = (entry, records) => {
+    if (!touchesRows(records)) return;
+    entry.value = null;
+    entry.dirty = true;
+    stats.invalidations++;
+  };
   const patched = function (selectors) {
     // A later wrapper can keep calling this function after disposal.
-    if (disposed || selectors !== ROW_SELECTOR || !(this instanceof ElementCtor) ||
-        !this.classList.contains("thread-content")) {
+    if (disposed || selectors !== ROW_SELECTOR || !(this instanceof ElementCtor)) return native.apply(this, arguments);
+    if (!this.classList.contains("thread-content") || !this.isConnected || this.getRootNode() !== document) {
+      release(this);
       return native.apply(this, arguments);
     }
     let entry = roots.get(this);
     if (!entry) {
       if (roots.size >= MAX_ROOTS) {
         const oldest = roots.keys().next().value;
-        roots.get(oldest).observer.disconnect();
-        roots.delete(oldest);
+        release(oldest);
       }
       entry = { value: null, dirty: true, observer: null };
-      entry.observer = new MutationObserverCtor(records => {
-        if (touchesRows(records)) {
-          entry.dirty = true;
-          stats.invalidations++;
-        }
-      });
-      try { entry.observer.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ATTRIBUTES }); }
-      catch { entry.observer.disconnect(); return native.apply(this, arguments); }
+      entry.observer = new MutationObserverCtor(records => invalidate(entry, records));
+      try {
+        entry.observer.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ATTRIBUTES });
+        if (!roots.size) removals.observe(document, { childList: true, subtree: true });
+      } catch { entry.observer.disconnect(); return native.apply(this, arguments); }
       roots.set(this, entry);
     }
     // takeRecords closes the ordering gap before the MutationObserver callback runs.
     const pending = entry.observer.takeRecords?.() || [];
-    if (touchesRows(pending)) {
-      entry.dirty = true;
-      stats.invalidations++;
-    }
+    invalidate(entry, pending);
     if (entry.dirty) {
       entry.value = native.call(this, selectors);
       entry.dirty = false;
@@ -83,8 +97,8 @@ export function installRowObservationCache(env = globalThis) {
     dispose() {
       if (disposed) return;
       disposed = true;
-      for (const entry of roots.values()) entry.observer.disconnect();
-      roots.clear();
+      for (const root of roots.keys()) release(root);
+      removals.disconnect();
       if (proto.querySelectorAll === patched) proto.querySelectorAll = native;
     },
   };

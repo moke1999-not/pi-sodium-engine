@@ -35,7 +35,7 @@ export function installTimestampCache(env = globalThis) {
   const wrap = (name, shape, keys) => function (locale, options) {
     // Only a single string (or absent) locale and the exact PI option shape are cached;
     // invalid dates keep native output ("Invalid Date").
-    if (arguments.length === 2 && (typeof locale === "string" || locale === undefined) && matches(options, keys)
+    if (!disposed && arguments.length === 2 && (typeof locale === "string" || locale === undefined) && matches(options, keys)
         && this instanceof DateCtor && !Number.isNaN(this.getTime())) {
       try { return formatter(shape, locale ?? "", options).format(this); } catch { /* fall through to native */ }
     }
