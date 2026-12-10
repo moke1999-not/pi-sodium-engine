@@ -6,7 +6,7 @@ import zipfile
 
 root = Path(__file__).resolve().parents[1]
 manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-files = ["manifest.json", "main.mjs", "renderer/index.mjs", "renderer/core.mjs", "renderer/probe.mjs", "renderer/timestamp.mjs", "README.md", "CHANGELOG.md", "VALIDATION.md"]
+files = ["manifest.json", "main.mjs", "renderer/index.mjs", "renderer/core.mjs", "renderer/probe.mjs", "renderer/timestamp.mjs", "renderer/row-cache.mjs", "README.md", "CHANGELOG.md", "VALIDATION.md"]
 assert manifest["schemaVersion"] == 1
 assert manifest["permissions"] == ["renderer.extension"]
 assert manifest["main"] in files and manifest["renderer"] in files

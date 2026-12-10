@@ -139,7 +139,61 @@ try {
   assert.match(native.sidebar, /grid-template-rows/);
   check('fixture native motion starts running', native.hidden.concat(native.visible), ['running','running','running','running']);
 
+  await page.evaluate(() => {
+    const original=Element.prototype.querySelectorAll;
+    let calls=0;
+    const instrumented=function(selector) {
+      if (selector==='[data-message-id], [data-minimap-id]' && this.id==='messages') calls++;
+      return original.apply(this,arguments);
+    };
+    Element.prototype.querySelectorAll=instrumented;
+    window.rowCacheProbe={original,instrumented,calls:()=>calls};
+  });
   await page.evaluate(() => fixture.load());
+  const rowProbe = await page.evaluate(() => {
+    const calls=window.rowCacheProbe.calls;
+    const selector='[data-message-id], [data-minimap-id]';
+    const root=document.querySelector('#messages');
+    root.querySelectorAll(selector);
+    root.querySelectorAll(selector);
+    const warmCalls=calls();
+    const row=root.querySelector('[data-message-id=\"fixture-1\"]');
+    row.firstChild.replaceWith(document.createTextNode(row.textContent + ' stream'));
+    root.querySelectorAll(selector);
+    const stableCalls=calls();
+    const added=document.createElement('p');
+    added.dataset.messageId='fixture-added';
+    root.append(added);
+    const afterAdd=[...root.querySelectorAll(selector)].map(node=>node.dataset.messageId);
+    const addCalls=calls();
+    added.remove();
+    const afterRemove=[...root.querySelectorAll(selector)].map(node=>node.dataset.messageId);
+    const afterRemoveCalls=calls();
+    const marked=document.createElement('p');
+    root.append(marked);
+    marked.dataset.messageId='fixture-marked';
+    const afterAttributeAdd=[...root.querySelectorAll(selector)].map(node=>node.dataset.messageId);
+    const afterAttributeAddCalls=calls();
+    marked.removeAttribute('data-message-id');
+    const afterAttributeRemove=[...root.querySelectorAll(selector)].map(node=>node.dataset.messageId);
+    const afterAttributeRemoveCalls=calls();
+    return {warmCalls,stableCalls,addCalls,afterAdd,afterRemove,afterRemoveCalls,afterAttributeAdd,afterAttributeAddCalls,afterAttributeRemove,afterAttributeRemoveCalls};
+  });
+  check('row cache serves repeated exact selector from one native scan', rowProbe.warmCalls, 1);
+  const nonTranscriptLists = await page.evaluate(() => {
+    const root = document.createElement('div');
+    root.innerHTML = '<p data-message-id="outside-transcript"></p>';
+    const selector = '[data-message-id], [data-minimap-id]';
+    const first = root.querySelectorAll(selector);
+    const second = root.querySelectorAll(selector);
+    return [first.length, second.length, first !== second];
+  });
+  check('non-transcript roots keep native query behavior', nonTranscriptLists, [1, 1, true]);
+  check('streaming text keeps cached row membership', rowProbe.stableCalls, 1);
+  check('row insertion invalidates cached membership', [rowProbe.addCalls,rowProbe.afterAdd.includes('fixture-added')], [2,true]);
+  check('row removal invalidates cached membership', [rowProbe.afterRemoveCalls,rowProbe.afterRemove.includes('fixture-added'),rowProbe.afterRemove.length], [3,false,30]);
+  check('marker addition invalidates cached membership', [rowProbe.afterAttributeAddCalls,rowProbe.afterAttributeAdd.includes('fixture-marked')], [4,true]);
+  check('marker removal invalidates cached membership', [rowProbe.afterAttributeRemoveCalls,rowProbe.afterAttributeRemove.includes('fixture-marked')], [5,false]);
   const control = () => page.getByRole('button', {name:/^钠引擎/});
   await control().waitFor();
   check('one registered slot after load', await page.evaluate(() => fixture.slots()), 1);
@@ -165,10 +219,14 @@ try {
   check('normal Escape returns focus to trigger', await control().evaluate(node => node===document.activeElement), true);
   await control().click();
   await page.getByRole('region', {name:'pi 钠引擎设置'}).waitFor();
-  for (const name of [/启用优化/, /隐藏会话/]) {
+  for (const name of [/启用优化/, /隐藏会话/, /消息行观察/]) {
     assert.ok(await page.getByRole('checkbox', {name}).isChecked(), 'Default checkbox checked: '+name);
   }
   await assertOptimized(native);
+  await flip(/消息行观察/);
+  check('row cache toggle restores previous query method', await page.evaluate(() => Element.prototype.querySelectorAll===window.rowCacheProbe.instrumented), true);
+  await flip(/消息行观察/);
+  check('row cache toggle reinstalls query cache', await page.evaluate(() => Element.prototype.querySelectorAll!==window.rowCacheProbe.instrumented), true);
   const snapshot = await page.evaluate(() => {
     const draft=document.querySelector('#draft');
     draft.focus();
@@ -186,7 +244,9 @@ try {
   await flip(/隐藏会话/);
   await flip(/启用优化/);
   check('disable restores all native computed CSS', await page.evaluate(cssState), native);
+  check('disable restores previous query method', await page.evaluate(() => Element.prototype.querySelectorAll===window.rowCacheProbe.instrumented), true);
   await flip(/启用优化/);
+  check('enable reinstalls row query cache', await page.evaluate(() => Element.prototype.querySelectorAll!==window.rowCacheProbe.instrumented), true);
   await assertOptimized(native);
   check('option changes preserve messages, draft, selection, focus and scroll', await page.evaluate(() => fixture.snapshot()), snapshot);
   check('option changes preserve original DOM nodes', await page.evaluate(() => fixture.sameNodes()), true);
@@ -299,6 +359,7 @@ try {
   check('unload restores native computed transitions and animations', await page.evaluate(cssState), native);
   check('unload preserves user state', await page.evaluate(() => fixture.snapshot()), beforeUnload);
   check('unload preserves message/draft nodes', await page.evaluate(() => fixture.sameNodes()), true);
+  check('unload restores previous query method', await page.evaluate(() => Element.prototype.querySelectorAll===window.rowCacheProbe.instrumented), true);
 
   for (let i=0;i<3;i++) {
     await page.evaluate(() => fixture.load());
@@ -316,6 +377,31 @@ try {
     check('repeat '+i+': unload is idempotent', await page.evaluate(() => fixture.slots()), 0);
     check('repeat '+i+': style removed', await page.locator('style[data-pi-sodium-engine]').count(), 0);
   }
+  const retainedWrapper = await page.evaluate(() => {
+    fixture.load();
+    const proto = Element.prototype;
+    const sodiumQuery = proto.querySelectorAll;
+    const laterQuery = function () { return sodiumQuery.apply(this, arguments); };
+    const root = document.querySelector('#messages');
+    const selector = '[data-message-id], [data-minimap-id]';
+    proto.querySelectorAll = laterQuery;
+    try {
+      root.querySelectorAll(selector);
+      fixture.unload();
+      const before = window.rowCacheProbe.calls();
+      const first = root.querySelectorAll(selector);
+      const second = root.querySelectorAll(selector);
+      return {
+        ownsMethod: proto.querySelectorAll === laterQuery,
+        nativeCalls: window.rowCacheProbe.calls() - before,
+        distinctLists: first !== second,
+      };
+    } finally {
+      proto.querySelectorAll = window.rowCacheProbe.instrumented;
+    }
+  });
+  check('unload preserves the later wrapper', retainedWrapper.ownsMethod, true);
+  check('a retained wrapper delegates both queries after unload', [retainedWrapper.nativeCalls, retainedWrapper.distinctLists], [2, true]);
   check('no lifecycle ever duplicated the slot', await page.evaluate(() => fixture.maxSlots()), 1);
   check('no browser page errors', pageErrors, []);
   check('no browser console errors', consoleMessages.filter(message => message.type==='error'), []);

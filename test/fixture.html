@@ -60,7 +60,7 @@
       <p>原生过渡：grid-template-rows / opacity，240ms。</p>
     </aside>
     <main>
-      <section id="messages" class="session-pane" data-visible="true" aria-label="夹具会话消息">
+      <section id="messages" class="session-pane thread-content" data-visible="true" aria-label="夹具会话消息">
         <p class="message">夹具消息：正文与草稿不应被优化规则改写。</p>
         <button id="tool-toggle" aria-expanded="false">展开工具详情</button>
         <div class="tool-activity-collapse"><div class="tool-inner"><pre>fixture-only: numeric demonstration; no real conversation loaded.</pre></div></div>
@@ -83,6 +83,7 @@
     for (let i=1;i<=30;i++) {
       const message=document.createElement('p');
       message.className='message';
+      message.dataset.messageId='fixture-'+i;
       message.textContent='夹具消息 '+i+'：验证消息节点、滚动位置与输入状态保持不变。';
       messages.append(message);
     }

@@ -1,6 +1,7 @@
+import { installRowObservationCache } from "./row-cache.mjs";
 import { installTimestampCache } from "./timestamp.mjs";
 
-export const DEFAULT_OPTIONS = Object.freeze({ enabled: true, hiddenMotion: true, timestampCache: true });
+export const DEFAULT_OPTIONS = Object.freeze({ enabled: true, hiddenMotion: true, timestampCache: true, rowObservationCache: true });
 export const STORAGE_KEY = "local.pi-sodium-engine.options.v1";
 
 export function normalizeOptions(raw) {
@@ -32,20 +33,28 @@ export function createEngine(env = window) {
   let options = normalizeOptions(raw);
   let disposed = false;
   const style = env.document.createElement("style");
-  style.setAttribute("data-pi-sodium-engine", "0.1.0");
+  style.setAttribute("data-pi-sodium-engine", "0.1.6");
   style.textContent = buildHostCss(options);
   // injectStyle is intentionally slot-scoped. This owned node is an explicit
   // host-DOM compatibility layer under the trusted renderer.extension grant.
   env.document.head.append(style);
   let timestamps = null;
+  let rows = null;
   const applyTimestamps = () => {
     const wanted = !disposed && options.enabled && options.timestampCache;
     if (wanted && !timestamps) timestamps = installTimestampCache(env);
     else if (!wanted && timestamps) { timestamps.dispose(); timestamps = null; }
   };
+  const applyRows = () => {
+    const wanted = !disposed && options.enabled && options.rowObservationCache;
+    if (wanted && !rows) rows = installRowObservationCache(env);
+    else if (!wanted && rows) { rows.dispose(); rows = null; }
+  };
   applyTimestamps();
+  applyRows();
   return {
     getTimestampStats: () => timestamps?.stats() ?? null,
+    getRowObservationStats: () => rows?.stats() ?? null,
     getOptions: () => ({ ...options }),
     getStorageAvailable: () => storageAvailable,
     setOptions(patch) {
@@ -53,6 +62,7 @@ export function createEngine(env = window) {
       options = normalizeOptions({ ...options, ...patch });
       style.textContent = buildHostCss(options);
       applyTimestamps();
+      applyRows();
       try { env.localStorage.setItem(STORAGE_KEY, JSON.stringify(options)); storageAvailable = true; }
       catch { storageAvailable = false; }
       return { ...options };
@@ -61,6 +71,7 @@ export function createEngine(env = window) {
       if (disposed) return;
       disposed = true;
       applyTimestamps();
+      applyRows();
       style.remove();
     },
   };

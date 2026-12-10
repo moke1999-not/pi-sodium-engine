@@ -45,6 +45,11 @@ test("engine toggles the timestamp cache with its options", () => {
   const native = Date.prototype.toLocaleString;
   const engine = createEngine(engineEnv());
   assert.notEqual(Date.prototype.toLocaleString, native);
+  assert.ok(engine.getRowObservationStats());
+  engine.setOptions({ rowObservationCache: false });
+  assert.equal(engine.getRowObservationStats(), null);
+  engine.setOptions({ rowObservationCache: true });
+  assert.ok(engine.getRowObservationStats());
   engine.setOptions({ timestampCache: false });
   assert.equal(Date.prototype.toLocaleString, native);
   assert.equal(engine.getTimestampStats(), null);

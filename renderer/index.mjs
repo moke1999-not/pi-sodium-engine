@@ -14,6 +14,7 @@ const labels = [
   ["enabled", "启用优化", "关闭后立即恢复 PI 原生样式。"],
   ["hiddenMotion", "隐藏会话", "仅暂停已知装饰动画；后台任务照常执行。"],
   ["timestampCache", "消息时间戳", "复用时间格式器，减轻切换会话时的卡顿；显示格式不变。"],
+  ["rowObservationCache", "消息行观察", "只在消息行增删或标记变化时更新行集合，流式文字更新不重复扫描。"] ,
 ];
 const ms = value => value === null ? "无样本" : value.toFixed(1) + " ms";
 const emit = state => state.listeners.forEach(listener => listener());
@@ -136,7 +137,7 @@ function ComposerControl() {
               h("dt", null, "交互时长 P95"), h("dd", null, report.eventTimingSupported ? ms(report.eventP95Ms) : "当前环境不支持")),
             report.truncated && h("p", null, "样本达到上限；百分位仅覆盖保留样本。")) : "尚未采样。"),
         h("small", null, "帧间隔不是渲染耗时；交互统计仅含浏览器上报的 ≥16 ms 事件，不代表输入法延迟。")),
-      h("p", { className: "sodium-boundary" }, "0.1 兼容层 · 基于 PI 0.25.0-beta.2 源码。时间戳缓存只接管 PI 消息时间所用的两种日期格式，其余调用走原生方法；未接管 React 订阅、Markdown 解析或流式事件。")), layer.element));
+      h("p", { className: "sodium-boundary" }, "0.1 兼容层 · 基于 PI 0.25.0-beta.2 源码。时间戳缓存只接管 PI 消息时间所用的两种日期格式；消息行观察只缓存精确行选择器并监听行成员变化；其余调用走原生方法，未接管 React 订阅、Markdown 解析或流式事件。")), layer.element));
 }
 
 const styles = ".sodium-control{display:inline-flex;align-items:center;font-size:12px;color:var(--ds-text-primary,inherit)}" +

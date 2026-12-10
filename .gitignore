@@ -24,9 +24,11 @@ Thumbs.db
 *.sqlite*
 *.db
 
-# Publish only the current rebuilt plugin, not legacy binary bundles
+# Publish verified versions; exclude legacy or intermediate binary bundles
 dist/**/*.zip
 dist/**/*.piplug
 dist/**/*.piplug.sha256
 !dist/local.pi-sodium-engine-0.1.4.piplug
 !dist/local.pi-sodium-engine-0.1.4.piplug.sha256
+!dist/local.pi-sodium-engine-0.1.6.piplug
+!dist/local.pi-sodium-engine-0.1.6.piplug.sha256

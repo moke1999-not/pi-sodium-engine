@@ -1,0 +1,91 @@
+// PI's history paging hook repeatedly asks for this exact row selector. Cache only that
+// selector and invalidate on row membership changes; text streaming keeps the cache hot.
+
+export const ROW_SELECTOR = "[data-message-id], [data-minimap-id]";
+const ATTRIBUTES = ["data-message-id", "data-minimap-id"];
+const MAX_ROOTS = 32;
+
+function hasRowMarker(node) {
+  return node?.nodeType === 1 && typeof node.matches === "function" && node.matches(ROW_SELECTOR);
+}
+
+function subtreeHasRowMarker(node) {
+  return hasRowMarker(node) || typeof node?.querySelector === "function" && Boolean(node.querySelector(ROW_SELECTOR));
+}
+
+function touchesRows(records) {
+  return records.some(record => {
+    if (record.type === "attributes") return true;
+    if (record.type !== "childList") return false;
+    for (const node of [...record.addedNodes, ...record.removedNodes]) if (subtreeHasRowMarker(node)) return true;
+    return false;
+  });
+}
+
+function unsupported() {
+  return { stats: () => ({ supported: false, hits: 0, misses: 0, invalidations: 0, roots: 0 }), dispose() {} };
+}
+
+export function installRowObservationCache(env = globalThis) {
+  const ElementCtor = env.Element ?? globalThis.Element;
+  const MutationObserverCtor = env.MutationObserver ?? globalThis.MutationObserver;
+  const proto = ElementCtor?.prototype;
+  const native = proto?.querySelectorAll;
+  if (typeof native !== "function" || typeof MutationObserverCtor !== "function") return unsupported();
+
+  const roots = new Map();
+  const stats = { hits: 0, misses: 0, invalidations: 0 };
+  let disposed = false;
+  const patched = function (selectors) {
+    // A later wrapper can keep calling this function after disposal.
+    if (disposed || selectors !== ROW_SELECTOR || !(this instanceof ElementCtor) ||
+        !this.classList.contains("thread-content")) {
+      return native.apply(this, arguments);
+    }
+    let entry = roots.get(this);
+    if (!entry) {
+      if (roots.size >= MAX_ROOTS) {
+        const oldest = roots.keys().next().value;
+        roots.get(oldest).observer.disconnect();
+        roots.delete(oldest);
+      }
+      entry = { value: null, dirty: true, observer: null };
+      entry.observer = new MutationObserverCtor(records => {
+        if (touchesRows(records)) {
+          entry.dirty = true;
+          stats.invalidations++;
+        }
+      });
+      try { entry.observer.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ATTRIBUTES }); }
+      catch { entry.observer.disconnect(); return native.apply(this, arguments); }
+      roots.set(this, entry);
+    }
+    // takeRecords closes the ordering gap before the MutationObserver callback runs.
+    const pending = entry.observer.takeRecords?.() || [];
+    if (touchesRows(pending)) {
+      entry.dirty = true;
+      stats.invalidations++;
+    }
+    if (entry.dirty) {
+      entry.value = native.call(this, selectors);
+      entry.dirty = false;
+      stats.misses++;
+    } else stats.hits++;
+    // shortcut: matching transcript queries share a static NodeList until invalidation.
+    return entry.value;
+  };
+  try { proto.querySelectorAll = patched; }
+  catch { return unsupported(); }
+  if (proto.querySelectorAll !== patched) return unsupported();
+
+  return {
+    stats: () => ({ supported: true, ...stats, roots: roots.size }),
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const entry of roots.values()) entry.observer.disconnect();
+      roots.clear();
+      if (proto.querySelectorAll === patched) proto.querySelectorAll = native;
+    },
+  };
+}

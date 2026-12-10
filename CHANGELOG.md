@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.6 — 2026-12-10
+
+- Implement transcript row-query caching in the renderer runtime, enabled by default with its own setting. Exact-selector results are invalidated by row insertion/removal and marker attribute changes; text-only streaming leaves the cache hot.
+- Scope cached queries and their observers to `.thread-content` roots. Disabling or unloading disconnects observers and makes retained wrappers pass through to the previous method.
+- Add isolated browser regression coverage for stable streaming text, row membership changes, option toggling, and unload cleanup. Remove inert host patches from the package.
+
+## 0.1.5 — 2026-12-10
+
+- Earlier package included host patch files as manual audit resources. They were not executable plugin functionality and are no longer included.
+
 ## 0.1.4 — 2026-12-10
 
 - Add the “消息时间戳” option (on by default): reuse one Intl.DateTimeFormat for the two timestamp formats PI 0.25.0-beta.2 uses in transcript rows. In an isolated beta.2 harness the same host-side change cut warm session-switch reveal from 99 ms to 58 ms (mean).

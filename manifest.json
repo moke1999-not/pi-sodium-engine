@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "local.pi-sodium-engine",
   "name": "pi 钠引擎",
-  "version": "0.1.4",
-  "description": "Pause known decorative animations only in hidden PI-Desktop session panes, with opt-in local performance sampling. Preserves visible transitions, messages, drafts and host subscriptions.",
+  "version": "0.1.6",
+  "description": "Cache PI transcript row queries, pause known decorative animations only in hidden session panes, and provide opt-in local performance sampling. Preserves visible transitions, messages, drafts and host subscriptions.",
   "main": "main.mjs",
   "renderer": "renderer/index.mjs",
   "permissions": [
