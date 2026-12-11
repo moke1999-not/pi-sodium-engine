@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.1.14 — 2026-12-11
+
+- Keep timestamp cache output current across system time-zone changes; keep pre-1970 dates on the native path. Add default-locale and time-zone regression tests.
+- Withdraw the 0.1.13 `contain: layout paint` rule on the width-handle overlay. It shipped without a recording that showed a layout or paint bottleneck there, which the updated optimization plan (sections 8.7 and 14.2, P3) requires before any browser-rendering change.
+- Map the README status table to the plan's new session-switch acceptance (14.4) and P3 rules; retain native visible motion.
+
+## 0.1.13 — 2026-12-11
+
+- Add layout and paint containment to the plugin-owned width-handle overlay. This keeps its fixed-height measurement and painting work local without changing any visible animation or transition.
+
+## 0.1.12 — 2026-12-11
+
+- Withdraw the 0.1.10 sidebar toggle speedup. It shortened the visible sidebar, chat-width and top-bar motion to 1 ms, which trades motion for speed. All visible animations now keep PI's native timing again; a browser check asserts this.
+
+## 0.1.11 — 2026-12-11
+
+- Label a sample as optimized whenever the master switch is on; it no longer reports "off" when only the hidden-session option is disabled.
+- Reuse the timestamp formatter when callers omit the locale, instead of failing the cached path and falling back to native on every call.
+- Remove dead code and duplicate files: an unused `setOptions` return value, a repeated test `mkdir`, duplicate host patches and unused pre-0.1.7 backups.
+
+## 0.1.10 — 2026-12-11
+
+- Shorten the outer sidebar's native enter and exit animations to 1 ms and trim the paired chat-width and top-bar transitions during the toggle. Keep the animation names and completion events that PI uses to finish the transition.
+- In an isolated beta.2 source fixture, median toggle completion fell from 214.0 to 12.3 ms on open and 159.6 to 14.2 ms on close. Median Chromium layouts fell from 38.5 to 3 on open and 29 to 3 on close.
+
+## 0.1.9 — 2026-12-11
+
+- Stabilize the dock-covered host width-handle box with plugin-owned CSS clipping; in six alternating isolated Electron trials at 650 px, the exact ResizeObserver warning fell from 3/3 baseline trials to 0/3 candidate trials while all 16 session, focus, scroll-anchor and layout checks passed.
+- Leave the beta.2 review-diff reveal animation as a documented host limitation; no animation lifecycle workaround is shipped.
+
 ## 0.1.8 — 2026-12-11
 
 - Skip descendant selector queries for leaf mutations and traverse mutation node lists directly. Keep row-marker invalidation, cache hits and detached root cleanup.

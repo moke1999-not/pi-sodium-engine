@@ -31,6 +31,29 @@ test("timestamp cache keeps PI output, reuses formatters and restores natives", 
   assert.equal(Date.prototype.toLocaleTimeString, nativeTime);
 });
 
+test("timestamp cache follows a time-zone change while formatters stay cached", () => {
+  const previous = process.env.TZ;
+  const d = new Date(Date.UTC(2026, 0, 1, 12, 0, 0));
+  const old = new Date(Date.UTC(1900, 0, 1, 12, 0, 0));
+  const cache = installTimestampCache(globalThis);
+  try {
+    process.env.TZ = "UTC";
+    assert.equal(d.toLocaleTimeString("en-US", TIME), "12:00:00");
+    process.env.TZ = "Asia/Tokyo";
+    assert.equal(d.toLocaleTimeString("en-US", TIME), "21:00:00");
+    process.env.TZ = "America/St_Johns";
+    const want = [d.toLocaleTimeString("en-US", { ...TIME, timeZone: "America/St_Johns" }), d.toLocaleString("en-US", { ...DATE_TIME, timeZone: "America/St_Johns" })];
+    assert.deepEqual([d.toLocaleTimeString("en-US", TIME), d.toLocaleString("en-US", DATE_TIME)], want);
+    // Pre-1970 offsets can include seconds, so those dates stay on the native path.
+    const misses = cache.stats().misses;
+    old.toLocaleString("en-US", DATE_TIME);
+    assert.equal(cache.stats().misses, misses);
+  } finally {
+    cache.dispose();
+    if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous;
+  }
+});
+
 test("timestamp cache disposal does not clobber a later patch", () => {
   const native = Date.prototype.toLocaleString;
   const cache = installTimestampCache(globalThis);
@@ -79,6 +102,18 @@ test("disposed timestamp wrappers stay native when retained by a later layer", (
   for (const name of names) assert.equal(LocalDate.prototype[name], later[name]);
 });
 
+test("timestamp cache reuses a formatter for the default locale", () => {
+  const cache = installTimestampCache({ Date, Intl });
+  try {
+    const date = new Date(2026, 11, 11, 8, 9, 10);
+    const options = { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false };
+    const expected = new Intl.DateTimeFormat(undefined, options).format(date);
+    assert.equal(date.toLocaleTimeString(undefined, options), expected);
+    assert.equal(date.toLocaleTimeString(undefined, options), expected);
+    assert.deepEqual([cache.stats().hits, cache.stats().misses], [1, 1]);
+  } finally { cache.dispose(); }
+});
+
 test("engine toggles the timestamp cache with its options", () => {
   const native = Date.prototype.toLocaleString;
   const engine = createEngine(engineEnv());
@@ -109,10 +144,10 @@ test("rules are reversible and touch only the declared display paths", () => {
   assert.equal(buildHostCss({ enabled: false }), "");
   const css = buildHostCss(DEFAULT_OPTIONS);
   assert.ok(css.includes('.session-pane[data-visible="false"] .tool-spinner'));
-  assert.doesNotMatch(css, /transition|sidebar|collapse/);
+  assert.doesNotMatch(css, /transition|sidebar|duration/);
+  assert.match(css, /animation-play-state/);
   assert.doesNotMatch(css, /display:|content-visibility:|grid-template-rows:|overflow:|scroll|will-change|animation:\s*none/);
-  assert.doesNotMatch(buildHostCss({ details: false, sidebar: false }), /transition/);
-  assert.doesNotMatch(buildHostCss({ hiddenMotion: false }), /animation/);
+  assert.doesNotMatch(buildHostCss({ hiddenMotion: false }), /animation-play-state/);
 });
 
 function engineEnv(saved = null, denied = false) {

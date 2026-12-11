@@ -21,23 +21,29 @@ export function installTimestampCache(env = globalThis) {
   const native = { toLocaleString: proto.toLocaleString, toLocaleTimeString: proto.toLocaleTimeString };
   const cache = new Map();
   const stats = { hits: 0, misses: 0 };
+  let disposed = false;
+  // Formatters are pinned to UTC and receive the instant shifted by the current local
+  // offset, so a system time-zone change takes effect immediately without invalidation.
   const formatter = (shape, locale, options) => {
-    const key = shape + "\u0000" + locale;
+    const key = shape + "\u0000" + (locale ?? "");
     let value = cache.get(key);
     if (!value) {
       if (cache.size >= MAX_LOCALES) cache.clear();
-      value = new IntlNs.DateTimeFormat(locale, options);
+      value = new IntlNs.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
       cache.set(key, value);
       stats.misses++;
     } else stats.hits++;
     return value;
   };
   const wrap = (name, shape, keys) => function (locale, options) {
-    // Only a single string (or absent) locale and the exact PI option shape are cached;
-    // invalid dates keep native output ("Invalid Date").
+    // Only a single string (or absent) locale and the exact PI option shape are cached.
+    // Invalid and pre-1970 dates (whose historical offsets can include seconds) stay native.
     if (!disposed && arguments.length === 2 && (typeof locale === "string" || locale === undefined) && matches(options, keys)
-        && this instanceof DateCtor && !Number.isNaN(this.getTime())) {
-      try { return formatter(shape, locale ?? "", options).format(this); } catch { /* fall through to native */ }
+        && this instanceof DateCtor && this.getTime() >= 0) {
+      try {
+        const time = this.getTime();
+        return formatter(shape, locale, options).format(new DateCtor(time - this.getTimezoneOffset() * 60000));
+      } catch { /* fall through to native */ }
     }
     return native[name].apply(this, arguments);
   };
@@ -46,7 +52,6 @@ export function installTimestampCache(env = globalThis) {
     Object.defineProperty(patched[name], "name", { value: name });
     proto[name] = patched[name];
   }
-  let disposed = false;
   return {
     stats: () => ({ ...stats, formatters: cache.size }),
     dispose() {

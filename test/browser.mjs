@@ -149,7 +149,73 @@ try {
     Element.prototype.querySelectorAll=instrumented;
     window.rowCacheProbe={original,instrumented,calls:()=>calls};
   });
+  await page.evaluate(() => {
+    const hostStyle=document.createElement('style');
+    hostStyle.dataset.fixtureHostWidth='';
+    hostStyle.textContent='.chat-surface{position:fixed;left:900px;top:40px;width:200px;height:300px;--composer-dock-height:168px}.chat-width-handles{position:absolute;inset:0 0 var(--composer-dock-height) 0;pointer-events:none}.chat-width-handle{position:absolute;inset:0;pointer-events:auto}';
+    document.head.append(hostStyle);
+    const surface=document.createElement('div');
+    surface.className='chat-surface';
+    surface.dataset.fixtureWidthSurface='';
+    const handles=document.createElement('div');
+    handles.className='chat-width-handles';
+    const handle=document.createElement('div');
+    handle.className='chat-width-handle';
+    surface.append(handles);
+    handles.append(handle);
+    document.body.append(surface);
+  });
   await page.evaluate(() => fixture.load());
+  const dockClip = await page.evaluate(async () => {
+    const surface=document.querySelector('[data-fixture-width-surface]');
+    const handles=surface.querySelector('.chat-width-handles');
+    const hit=y=>document.elementFromPoint(surface.getBoundingClientRect().right-4,y)?.closest('.chat-width-handles')===handles;
+    const sample=()=>{
+      const bounds=surface.getBoundingClientRect();
+      const rect=handles.getBoundingClientRect();
+      const lengths=getComputedStyle(handles).clipPath.match(/[\d.]+px/g) || [];
+      return {height:rect.height,clipBottom:parseFloat(lengths[2]),visibleHandleHit:hit(bounds.top+40),reservedRegionHit:hit(bounds.top+150)};
+    };
+    const callbacks=[];
+    const observer=new ResizeObserver(entries=>callbacks.push(...entries.map(entry=>entry.contentRect.height)));
+    observer.observe(handles);
+    const frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    await frames();
+    const initialCallbacks=callbacks.length;
+    surface.style.setProperty('--composer-dock-height','138px');
+    await frames();
+    const afterFirstHeightChange=callbacks.length;
+    const before=sample();
+    surface.style.setProperty('--composer-dock-height','174px');
+    await frames();
+    const afterLastHeightChange=callbacks.length;
+    const after=sample();
+    observer.disconnect();
+    return {before,after,resizeObserverCallbacks:[initialCallbacks,afterFirstHeightChange,afterLastHeightChange]};
+  });
+  check('dock-height change keeps width overlay box stable', [dockClip.before.height,dockClip.after.height], [300,300]);
+  check('width overlay clipping follows reserved dock height', [dockClip.before.clipBottom,dockClip.after.clipBottom], [138,174]);
+  check('visible width handles stay hittable', [dockClip.before.visibleHandleHit,dockClip.after.visibleHandleHit], [true,true]);
+  check('newly reserved dock area stops capturing width-handle hits', [dockClip.before.reservedRegionHit,dockClip.after.reservedRegionHit], [true,false]);
+  check('dock-height changes do not retrigger width-handle observer', dockClip.resizeObserverCallbacks, [1,1,1]);
+
+  const sidebarMotion = await page.evaluate(() => {
+    const host = document.createElement('div');
+    host.className = 'app-chat-shell';
+    host.style.cssText = 'position:fixed;left:-600px;width:600px;display:flex';
+    host.innerHTML = '<aside class="sidebar is-entering"></aside><section class="main-pane"><div class="conversation-topbar"><div class="ct-lead"></div></div></section>';
+    const style = document.createElement('style');
+    style.textContent = '.app-chat-shell > .sidebar.is-entering { animation: sidebar-in 200ms both; } .main-pane { --chat-width-transition: 200ms ease-out; } .conversation-topbar { transition: padding-left 200ms; } @keyframes sidebar-in { from { opacity: 0; } to { opacity: 1; } }';
+    document.head.prepend(style);
+    document.body.append(host);
+    try {
+      return [getComputedStyle(host.querySelector('aside')).animationDuration,
+        getComputedStyle(host.querySelector('.main-pane')).getPropertyValue('--chat-width-transition'),
+        getComputedStyle(host.querySelector('.conversation-topbar')).transitionDuration];
+    } finally { style.remove(); host.remove(); }
+  });
+  check('sidebar and paired layout motion keep native timing', sidebarMotion, ['0.2s', '200ms ease-out', '0.2s']);
+
   const rowProbe = await page.evaluate(() => {
     const calls=window.rowCacheProbe.calls;
     const selector='[data-message-id], [data-minimap-id]';
@@ -331,7 +397,6 @@ try {
   await settle();
   const restored = await assertDock('left', 'restored sidebar');
   check('restored sidebar returns the same button position', restored.left, wide.left);
-  await mkdir(artifacts, {recursive:true});
   await page.screenshot({path:resolve(artifacts,'sodium-wide.png'),fullPage:true});
   await page.evaluate(() => document.documentElement.dataset.theme='dark');
   await assertLayout('wide dark');

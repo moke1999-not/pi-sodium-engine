@@ -12,17 +12,12 @@ export function normalizeOptions(raw) {
 
 export function buildHostCss(raw) {
   const options = normalizeOptions(raw);
-  if (!options.enabled) return "";
-  const rules = [];
-  // Never change a visible transition, layout endpoint or pre-paint anchor repair.
-  if (options.hiddenMotion) {
-    const decorations = [".working-indicator-mark > span", ".activity-marker", ".text-shimmer-peak",
-      ".tool-row-state.is-running .tool-row-state-dot", ".tool-spinner",
-      ".subagent-topology-node.outcome-creating .subagent-topology-status-icon"];
-    rules.push(decorations.map(selector => '.session-pane[data-visible="false"] ' + selector).join(",\n") +
-      " { animation-play-state: paused !important; }");
-  }
-  return rules.join("\n");
+  if (!options.enabled || !options.hiddenMotion) return "";
+  const decorations = [".working-indicator-mark > span", ".activity-marker", ".text-shimmer-peak",
+    ".tool-row-state.is-running .tool-row-state-dot", ".tool-spinner",
+    ".subagent-topology-node.outcome-creating .subagent-topology-status-icon"];
+  return decorations.map(selector => '.session-pane[data-visible="false"] ' + selector).join(",\n") +
+    " { animation-play-state: paused !important; }";
 }
 
 export function createEngine(env = window) {
@@ -33,7 +28,7 @@ export function createEngine(env = window) {
   let options = normalizeOptions(raw);
   let disposed = false;
   const style = env.document.createElement("style");
-  style.setAttribute("data-pi-sodium-engine", "0.1.8");
+  style.setAttribute("data-pi-sodium-engine", "0.1.14");
   style.textContent = buildHostCss(options);
   // injectStyle is intentionally slot-scoped. This owned node is an explicit
   // host-DOM compatibility layer under the trusted renderer.extension grant.
@@ -65,7 +60,6 @@ export function createEngine(env = window) {
       applyRows();
       try { env.localStorage.setItem(STORAGE_KEY, JSON.stringify(options)); storageAvailable = true; }
       catch { storageAvailable = false; }
-      return { ...options };
     },
     dispose() {
       if (disposed) return;
