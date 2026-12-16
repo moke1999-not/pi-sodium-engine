@@ -1,17 +1,17 @@
-# pi 钠引擎 0.1.14
+# pi 钠引擎 0.1.16
 
 PI-Desktop 主界面性能插件，提供隐藏会话装饰动画暂停、消息时间戳和行查询缓存，以及按需性能采样。不缩短、跳过或移除任何可见动效。
 
-**普通用户请从 [Release v0.1.14](https://github.com/moke1999-not/pi-sodium-engine/releases/tag/v0.1.14) 的 Assets 下载 [`local.pi-sodium-engine-0.1.14.piplug`](https://github.com/moke1999-not/pi-sodium-engine/releases/download/v0.1.14/local.pi-sodium-engine-0.1.14.piplug)，不要使用源码 ZIP。**
+**普通用户请从 [Release v0.1.16](https://github.com/moke1999-not/pi-sodium-engine/releases/tag/v0.1.16) 的 Assets 下载 [`local.pi-sodium-engine-0.1.16.piplug`](https://github.com/moke1999-not/pi-sodium-engine/releases/download/v0.1.16/local.pi-sodium-engine-0.1.16.piplug)，不要使用源码 ZIP。**
 
 ## 当前能力
 
 - 会话的宿主容器被标记为不可见时，暂停六类已确认的循环装饰动画；重新可见后从暂停时的相位续播，不销毁节点、不重播入场动画；这不等于继续推进不可见期间的墙钟相位。
 - 保留所有可见动画的时长、缓动、过渡属性、布局终点、展开语义和减少动态效果偏好，包括左侧边栏开关动画。
 - 聊天输入框左侧有足够空位时，「钠引擎」位于 MemOS 左边；空间不足但左侧栏仍可容纳时，移到输入框左下方（绿色框位置）；极窄窗口则落到输入框下方。设置面板始终跟随按钮。
-- 采样显示 RAF 帧间隔 P95、主线程长任务次数/总时长和浏览器上报的交互时长 P95。采样只在用户点击后运行；结束、取消、切到后台或卸载时释放观察器与 RAF。
-- 「消息时间戳」开关（默认开）复用 Intl.DateTimeFormat。它只拦截与 PI 消息时间戳完全相同的两种 Date#toLocaleString / toLocaleTimeString 调用（单个语言代码或省略 locale、固定选项、1970 年及以后的有效日期），输出与原生一致；其他调用原样交给原生方法。关闭或卸载时，若方法仍属本插件则恢复原值；被后装包装器保留的旧函数也只转发原方法，不再重建缓存。缓存使用 UTC 格式器与每次调用的当前本地时区偏移，避免系统时区变化后继续使用旧时区；1970 年之前的日期保留原生路径。宿主若已应用时间戳补丁，这个开关不再有收益。
-- 「消息行观察」开关默认开启。只缓存 `.thread-content` 容器内的 `[data-message-id], [data-minimap-id]` 查询。增删消息行或修改标记属性时立即丢弃旧 `NodeList`，下次查询再重建；流式更新文字时复用缓存。观察器仍检查变动节点自身的行标记，只对有子元素的节点检查后代。容器移出文档后，在 MutationObserver 回调中清理缓存及对应观察器，最后一个容器释放时也断开共享移除观察器。仍挂载的隐藏会话和同轮 DOM 操作中的重新挂载保持缓存；已脱离文档、位于其他文档或 Shadow DOM 中的查询直接转发原方法。关闭或卸载会断开所有观察器。若其他代码已接管查询方法，插件会保留该方法，旧包装器会将查询直接转给原方法。此实现依据 beta.2 的 DOM 结构和分页代码。
+- 采样显示 RAF 帧间隔 P95、长动画帧（支持时优先使用 LoAF，否则回退到 longtask）次数/总时长和浏览器上报的交互时长 P95。结果还可显示有限的慢帧脚本/调用来源与慢交互目标标签、类名；这些归因信息只在本地展示，不读取聊天或草稿文本、不上传。采样只在用户点击后运行；结束、取消、切到后台或卸载时释放观察器与 RAF。
+- 「消息时间戳」开关（默认开）复用 Intl.DateTimeFormat。它只拦截与 PI 消息时间戳完全相同的两种 Date#toLocaleString / toLocaleTimeString 调用（单个语言代码或省略 locale、固定选项、有效日期），输出与原生一致；其他调用原样交给原生方法。关闭或卸载时，若方法仍属本插件则恢复原值；被后装包装器保留的旧函数也只转发原方法，不再重建缓存。缓存按当前本地时区偏移格式化，1970 年前与历史秒级偏移日期保留原生路径，并忽略日期实例上覆盖的偏移方法。宿主若已应用时间戳补丁，这个开关不再有收益。
+- 「消息行观察」开关默认开启。只缓存 `.thread-content` 容器内的 `[data-message-id], [data-minimap-id]` 查询。增删消息行或修改标记属性时立即丢弃旧 `NodeList`，下次查询再重建；流式更新文字时复用缓存。观察器仍检查变动节点自身的行标记，只对有子元素的节点检查后代。共享移除观察器只监听缓存容器各级祖先的直接子节点变化，容器移动后重建监听路径，注册失败时受影响容器回退原生查询。容器移出文档后清理缓存及对应观察器；最后一个容器释放时也断开共享移除观察器。仍挂载的隐藏会话和同轮 DOM 操作中的重新挂载保持缓存；已脱离文档、位于其他文档或 Shadow DOM 中的查询直接转发原方法。关闭或卸载会断开所有观察器；保留后装的查询方法，旧包装器仅转发原方法。此实现依据 beta.2 的 DOM 结构和分页代码。
 - 开关即时生效，设置保存在本机当前 renderer origin 的命名空间 localStorage 中。关闭或卸载后移除本插件样式；无需修复安装文件。
 
 不读取消息或输入内容，不改写流式协议，不读取文件、不联网、不上传遥测，不改变模型速度、后台 Agent 执行、草稿归属、发送/停止、复制、搜索或权限状态。
@@ -20,7 +20,7 @@ PI-Desktop 主界面性能插件，提供隐藏会话装饰动画暂停、消息
 
 1. 在 PI-Desktop 打开「插件」页面。
 2. 打开页面顶部的更多菜单，选择「安装插件包」（英文为 Install plugin package）。
-3. 从上方 Release 下载并选择 `local.pi-sodium-engine-0.1.14.piplug`，或使用本目录 dist 中的同名文件；`.sha256` 仅用于完整性校验。
+3. 从上方 Release 下载并选择 `local.pi-sodium-engine-0.1.16.piplug`，或使用本目录 dist 中的同名文件；`.sha256` 仅用于完整性校验。
 4. 审核并允许 renderer.extension 权限，启用插件。该权限允许代码运行在主窗口，属于高风险权限，应只授予可信代码；本包没有网络或文件权限。
 5. 打开聊天会话，点击输入框左侧或下方的「钠引擎」，可开关优化或开始采样。
 
@@ -79,7 +79,8 @@ renderer 插件使用官方 slots.register、ui.injectStyle 和 ui.openLayer。�
 
 运行插件不需要 npm、Python、Node 安装包或任何第三方运行时依赖；React / ReactDOM 由 PI 的 import map 提供。开发测试依赖只在本目录 node_modules，不进入 piplug。
 
-- node --test test/core.test.mjs：配置校验、样式约束、存储失败、清理、采样上限测试。
+- node --test test/core.test.mjs test/timestamp.test.mjs：配置、样式、存储、清理、采样上限与时区/DST/历史偏移回归。
+- 采样归因结果包含有界字符串及数组，不是纯数字聚合；LoAF 与 longtask 的口径不同，不能直接跨环境比较。实例输出不作为性能收益证明。
 - node test/browser.mjs：独立 Edge 无头夹具，加载真实 renderer 模块并模拟 SDK；不是已安装 PI 的集成测试。
 - node test/row-cache-lifecycle.mjs：独立 Edge 生命周期回归；`--baseline` 需要先将已发布 0.1.6 的 `renderer/row-cache.mjs` 保存为 `test/artifacts/pre-0.1.7-renderer-row-cache.mjs`；该临时基线文件不进入版本控制或安装包。
 - python scripts/pack.py：生成 store-only ZIP 格式的 piplug 和 SHA-256 文件，只打包 10 个明确列出的运行与说明文件，不包含宿主补丁资源。

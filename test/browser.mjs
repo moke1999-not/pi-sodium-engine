@@ -379,7 +379,8 @@ try {
   });
   check('short real-browser probe completes', report.reason, 'complete');
   assert.ok(report.durationMs >= 80 && report.durationMs < 2_000, 'Bounded probe duration');
-  assert.ok(Object.entries(report).every(([key,value]) => key==='reason' || value===null || typeof value==='boolean' || (typeof value==='number' && Number.isFinite(value))), 'Probe exposes only numeric/boolean/null aggregates, not message content: '+JSON.stringify(report));
+  assert.ok(report.tasks.length<=64 && report.tasks.every(task => Number.isFinite(task.blockMs) && Array.isArray(task.attribution) && task.attribution.every(name => typeof name==='string')) && report.slowEvents.length<=16 && report.slowEvents.every(event => Number.isFinite(event.durationMs) && typeof event.target==='string'), 'Probe exposes only bounded task and event attribution');
+  assert.doesNotMatch(JSON.stringify(report), /private draft|夹具草稿|夹具消息/);
   checks.push('real-browser probe contains aggregate values only');
 
   await assertLayout('wide light');
@@ -491,13 +492,14 @@ try {
   console.error(JSON.stringify({ok:false,checks,console:consoleMessages,pageErrors},null,2));
   process.exitCode=1;
 } finally {
+  // The execution budget covers fixture assertions; teardown can block in Playwright protocol cleanup.
+  clearTimeout(deadline);
   console.log('cleanup: closing context at '+Math.round(performance.now()-started)+' ms');
   try { await context?.close(); await browser?.close(); }
   finally {
     console.log('cleanup: closing server at '+Math.round(performance.now()-started)+' ms');
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
-    clearTimeout(deadline);
     console.log('cleanup: complete at '+Math.round(performance.now()-started)+' ms');
   }
 }

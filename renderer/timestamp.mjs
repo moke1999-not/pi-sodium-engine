@@ -19,6 +19,8 @@ export function installTimestampCache(env = globalThis) {
   const DateCtor = env.Date ?? globalThis.Date, IntlNs = env.Intl ?? globalThis.Intl;
   const proto = DateCtor.prototype;
   const native = { toLocaleString: proto.toLocaleString, toLocaleTimeString: proto.toLocaleTimeString };
+  const getTime = proto.getTime, getTimezoneOffset = proto.getTimezoneOffset;
+  const getSeconds = proto.getSeconds, getUTCSeconds = proto.getUTCSeconds;
   const cache = new Map();
   const stats = { hits: 0, misses: 0 };
   let disposed = false;
@@ -36,13 +38,14 @@ export function installTimestampCache(env = globalThis) {
     return value;
   };
   const wrap = (name, shape, keys) => function (locale, options) {
-    // Only a single string (or absent) locale and the exact PI option shape are cached.
-    // Invalid and pre-1970 dates (whose historical offsets can include seconds) stay native.
+    // Keep dates with sub-minute historical offsets native; Date#getTimezoneOffset loses seconds.
     if (!disposed && arguments.length === 2 && (typeof locale === "string" || locale === undefined) && matches(options, keys)
-        && this instanceof DateCtor && this.getTime() >= 0) {
+        && this instanceof DateCtor) {
       try {
-        const time = this.getTime();
-        return formatter(shape, locale, options).format(new DateCtor(time - this.getTimezoneOffset() * 60000));
+        const time = getTime.call(this);
+        const shifted = new DateCtor(time - getTimezoneOffset.call(this) * 60000);
+        if (time < 0 || getSeconds.call(this) !== getUTCSeconds.call(shifted)) return native[name].apply(this, arguments);
+        return formatter(shape, locale, options).format(shifted);
       } catch { /* fall through to native */ }
     }
     return native[name].apply(this, arguments);

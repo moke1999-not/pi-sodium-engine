@@ -25,13 +25,26 @@ try {
     const { installRowObservationCache, ROW_SELECTOR } = await import("/row-cache.mjs");
     const NativeObserver = MutationObserver;
     const active = new Set();
+    let cleanupRecords = 0;
     window.MutationObserver = class extends NativeObserver {
-      observe(...args) { super.observe(...args); active.add(this); }
+      constructor(callback) {
+        super((records, observer) => {
+          if (observer.cleanup) cleanupRecords += records.length;
+          callback(records, observer);
+        });
+      }
+      observe(target, config) {
+        if (target.dataset?.rejectObserver) throw new Error("Simulated observation failure");
+        super.observe(target, config);
+        this.cleanup = !config.attributes;
+        active.add(this);
+      }
       disconnect() { super.disconnect(); active.delete(this); }
     };
     window.probe = {
       install: () => installRowObservationCache(window), selector: ROW_SELECTOR,
       active: () => active.size,
+      cleanupRecords: () => cleanupRecords,
       settle: () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))),
       root(rows = 16) {
         const node = document.createElement("section");
@@ -123,6 +136,54 @@ try {
     check("adopted roots delegate without retaining the other document", boundaries.adopted, true);
     check("shadow roots bypass caching outside removal observation", boundaries.shadow, true);
     check("unmarked roots release cached state on the next row query", boundaries.unmarked, true);
+    const moved = await page.evaluate(async () => {
+      const parent = document.createElement("article"), target = document.createElement("section");
+      const root = probe.root(1), sibling = probe.root(1);
+      document.body.append(parent, target);
+      parent.append(root);
+      const first = root.querySelectorAll(probe.selector);
+      const kept = sibling.querySelectorAll(probe.selector);
+      await probe.settle();
+      const before = probe.cleanupRecords();
+      root.firstElementChild.replaceChildren(document.createElement("b"));
+      await probe.settle();
+      const unrelated = probe.cleanupRecords() - before;
+      target.append(parent);
+      await probe.settle();
+      const reused = first === root.querySelectorAll(probe.selector);
+      target.remove();
+      await probe.settle();
+      const isolated = cache.stats().roots === 1 && kept === sibling.querySelectorAll(probe.selector);
+      sibling.remove();
+      await probe.settle();
+      return { unrelated, reused, isolated, final: [cache.stats().roots, probe.active()] };
+    });
+    check("content updates do not notify the removal observer", moved.unrelated, 0);
+    check("moving an ancestor preserves the cached query", moved.reused, true);
+    check("detaching the new parent releases only its root", moved.isolated, true);
+    check("last sibling releases all observers", moved.final, [0, 0]);
+    const failure = await page.evaluate(async () => {
+      const blocked = document.createElement("article"), inner = document.createElement("section");
+      blocked.dataset.rejectObserver = "true";
+      document.body.append(blocked); blocked.append(inner);
+      const a = probe.root(1), b = probe.root(1), safe = document.createElement("section");
+      document.body.append(safe); inner.append(a);
+      const query = node => node.querySelectorAll(probe.selector);
+      const native = query(a).length === 1 && query(a) !== query(a);
+      const initial = [native, cache.stats().roots, probe.active()];
+      document.body.append(a);
+      query(a);
+      const kept = query(b);
+      inner.append(a); safe.append(b);
+      await probe.settle();
+      const moved = [cache.stats().roots, probe.active(), query(b) === kept, query(a) !== query(a)];
+      safe.remove(); blocked.remove();
+      await probe.settle();
+      return { initial, moved, final: [cache.stats().roots, probe.active()] };
+    });
+    check("partial registration rolls back and uses native queries", failure.initial, [true, 0, 0]);
+    check("a failed move does not break a sibling moving in the same turn", failure.moved, [1, 2, true, true]);
+    check("no orphan observers after failed registration", failure.final, [0, 0]);
     const mutationWork = await page.evaluate(async () => {
       const root = probe.root(1), row = root.firstElementChild;
       row.append(document.createElement("b"));

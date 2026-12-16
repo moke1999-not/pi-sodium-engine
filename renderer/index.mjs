@@ -123,22 +123,29 @@ function ComposerControl() {
           onChange: event => update({ [key]: event.target.checked }) }),
         h("span", null, h("strong", null, title), h("small", null, description)))),
       !state.engine.getStorageAvailable() && h("p", { role: "status" }, "无法保存偏好，本次窗口仍可使用。"),
-      h("div", { className: "sodium-sampling" },
-        h("h3", null, "按需性能采样"),
-        h("p", null, "先关闭优化采一次，再开启并重复相同操作。采样 10 秒；不读取聊天或草稿。"),
-        h("button", { type: "button", onClick: state.sampling ? stop : sample }, state.sampling ? "停止采样" : "开始 10 秒采样"),
-        h("div", { role: "status", "aria-live": "polite", className: "sodium-report" },
-          state.sampling ? "正在采样，请滚动或展开详情。切到后台将终止采样。" :
-          report ? h("div", null,
-            h("p", null, report.reason === "hidden" ? "采样中断：窗口进入后台，结果无效。" : "采样完成 · 优化" + (state.sampleOptions.enabled ? "开启" : "关闭")),
-            report.reason === "complete" && h("dl", null,
+      h("div", { className: "sodium-sampling" }, state.sampling
+        ? h("button", { type: "button", onClick: stop }, "停止采样")
+        : h("button", { type: "button", onClick: sample }, "开始 10 秒采样")),
+      h("div", { role: "status", "aria-live": "polite", className: "sodium-report" },
+        state.sampling ? "正在采样，请滚动或展开详情。切到后台将终止采样。" :
+        !report ? "尚未采样。" : h("div", null,
+          h("p", null, report.reason === "hidden" ? "采样中断：窗口进入后台，结果无效。" : "采样完成 · 优化" + (state.sampleOptions.enabled ? "开启" : "关闭")),
+          report.reason === "complete" ? h("div", null,
+            h("dl", null,
               h("dt", null, "帧间隔 P95"), h("dd", null, ms(report.frameP95Ms)),
               h("dt", null, "主线程长任务"), h("dd", null, report.longTaskSupported ? report.longTasks + " 次 / " + ms(report.longTaskMs) : "当前环境不支持"),
               h("dt", null, "交互时长 P95"), h("dd", null, report.eventTimingSupported ? ms(report.eventP95Ms) : "当前环境不支持")),
-            report.truncated && h("p", null, "样本达到上限；百分位仅覆盖保留样本。")) : "尚未采样。"),
-        h("small", null, "帧间隔不是渲染耗时；交互统计仅含浏览器上报的 ≥16 ms 事件，不代表输入法延迟。")),
+            report.tasks?.length ? h("div", { className: "sodium-attribution" },
+              h("strong", null, "阻塞最长样本"), h("ul", null, report.tasks.slice().sort((a, b) => b.blockMs - a.blockMs).slice(0, 3).map((task, i) =>
+                h("li", { key: i }, ms(task.blockMs) + " 阻塞 / " + ms(task.renderMs) + " 渲染" + (task.attribution?.length ? " · " + task.attribution.join(", ") : ""))))) : null,
+            report.slowEvents?.length ? h("div", { className: "sodium-attribution" },
+              h("strong", null, "慢交互目标"), h("ul", null, report.slowEvents.slice(0, 3).map((event, i) =>
+                h("li", { key: i }, event.type + " " + ms(event.durationMs) + " · " + (event.target || "未知目标"))))) : null,
+            report.truncated ? h("p", null, "样本达到上限；百分位仅覆盖保留样本。") : null) : null),
+        h("small", null, "帧间隔不是渲染耗时；阻塞时间表示主线程没有机会处理输入；交互统计仅含浏览器上报的 ≥16 ms 事件。")),
       h("p", { className: "sodium-boundary" }, "0.1 兼容层 · 基于 PI 0.25.0-beta.2 源码。时间戳缓存只接管 PI 消息时间所用的两种日期格式；消息行观察只缓存精确行选择器并监听行成员变化；其余调用走原生方法，未接管 React 订阅、Markdown 解析或流式事件。")), layer.element));
 }
+
 
 const styles = ".sodium-control{display:inline-flex;align-items:center;font-size:12px;color:var(--ds-text-primary,inherit)}" +
 ".sodium-control button,.sodium-panel button{font:inherit;color:inherit;background:var(--ds-bg-elevated,var(--ds-bg-primary,#fff));border:1px solid var(--ds-border,#b8b8b8);border-radius:6px;padding:5px 9px;cursor:pointer}" +
@@ -150,7 +157,7 @@ const styles = ".sodium-control{display:inline-flex;align-items:center;font-size
 ".sodium-panel{position:fixed;font-size:12px;width:min(360px,calc(100vw - 24px));overflow:auto;box-sizing:border-box;padding:18px;background:var(--ds-bg-primary,#fff);color:var(--ds-text-primary,#202124);border:1px solid var(--ds-border,#b8b8b8);border-radius:10px;box-shadow:0 8px 28px #0003;line-height:1.55;text-align:left;overflow-wrap:anywhere}" +
 ".sodium-panel header{display:flex;align-items:center;justify-content:space-between;gap:12px}.sodium-panel h2{font-size:16px;margin:0}.sodium-panel h3{font-size:13px;margin:0 0 6px}.sodium-panel p{margin:8px 0}.sodium-intro{margin-bottom:16px!important}" +
 ".sodium-option{display:flex;align-items:flex-start;gap:10px;margin:14px 0;cursor:pointer}.sodium-option input{flex:none;margin-top:4px;accent-color:var(--ds-accent,#2766c4)}.sodium-option strong{display:block;font-size:13px;font-weight:600}.sodium-option small{display:block;margin-top:2px}" +
-".sodium-sampling{margin-top:18px;padding-top:16px;border-top:1px solid var(--ds-border,#b8b8b8)}.sodium-report{margin:10px 0}.sodium-panel small,.sodium-boundary{font-size:11px;line-height:1.6}.sodium-boundary{margin-top:16px!important}.sodium-report dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:8px 0}.sodium-report dd{margin:0;font-variant-numeric:tabular-nums}";
+".sodium-sampling{margin-top:18px;padding-top:16px;border-top:1px solid var(--ds-border,#b8b8b8)}.sodium-report{margin:10px 0}.sodium-panel small,.sodium-boundary{font-size:11px;line-height:1.6}.sodium-boundary{margin-top:16px!important}.sodium-report dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:8px 0}.sodium-report dd{margin:0;font-variant-numeric:tabular-nums}.sodium-attribution{margin-top:10px}.sodium-attribution strong{display:block;font-size:11px}.sodium-attribution ul{padding-left:16px;margin:3px 0}.sodium-attribution li{font-size:11px;overflow-wrap:anywhere}";
 
 // The slot can paint outside its composer, but only the host dock can reserve height.
 const dockSpacing = `.chat-width-handles{inset:0 !important;clip-path:inset(0 0 var(--composer-dock-height,168px) 0)} .composer-dock-docked .sodium-control[data-placement="inline"] { position: absolute; } .composer-dock-docked > .composer-stack:has(.sodium-control[data-placement="below-left"]),.composer-dock-docked > .composer-stack:has(.sodium-control[data-placement="below"]) { padding-bottom: ${launcherHeight + edgeInset + 4}px; }`;

@@ -38,22 +38,52 @@ export function installRowObservationCache(env = globalThis) {
   const roots = new Map();
   const stats = { hits: 0, misses: 0, invalidations: 0 };
   let disposed = false;
-  const release = root => {
+  const release = (root, refresh = true) => {
     const entry = roots.get(root);
     if (!entry) return;
     entry.observer.disconnect();
     entry.value = null;
     roots.delete(root);
-    if (!roots.size) removals.disconnect();
+    if (refresh && !disposed) refreshPaths();
   };
-  // Root observers cannot see removal of their own container from the document.
+  // Watch only direct children on the paths to cached roots, never a whole transcript.
+  let parents = new WeakSet();
+  const watchPath = root => {
+    const path = [];
+    for (let node = root.parentNode; node && !parents.has(node); node = node.parentNode) {
+      path.push(node);
+    }
+    // A registered node must already have a complete path to the document.
+    for (const node of path.reverse()) {
+      removals.observe(node, { childList: true });
+      parents.add(node);
+    }
+  };
   const removals = new MutationObserverCtor(records => {
     if (disposed || !records.some(record => {
-      for (const node of record.removedNodes) if (node.nodeType === 1) return true;
+      for (const node of record.removedNodes) if (roots.has(node) || parents.has(node)) return true;
       return false;
     })) return;
-    for (const root of roots.keys()) if (!root.isConnected || root.getRootNode() !== document) release(root);
+    // A synchronous move keeps the cached rows but changes the path to observe.
+    refreshPaths();
   });
+  function refreshPaths() {
+    // Each failed pass drops at least one root. Rebuild to remove partial registrations.
+    let retry;
+    do {
+      retry = false;
+      removals.disconnect();
+      parents = new WeakSet();
+      for (const root of roots.keys()) {
+        if (!root.isConnected || root.getRootNode() !== document) {
+          release(root, false);
+          continue;
+        }
+        try { watchPath(root); }
+        catch { release(root, false); retry = true; }
+      }
+    } while (retry);
+  }
   const invalidate = (entry, records) => {
     if (!touchesRows(records)) return;
     entry.value = null;
@@ -77,8 +107,12 @@ export function installRowObservationCache(env = globalThis) {
       entry.observer = new MutationObserverCtor(records => invalidate(entry, records));
       try {
         entry.observer.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ATTRIBUTES });
-        if (!roots.size) removals.observe(document, { childList: true, subtree: true });
-      } catch { entry.observer.disconnect(); return native.apply(this, arguments); }
+        watchPath(this);
+      } catch {
+        entry.observer.disconnect();
+        refreshPaths();
+        return native.apply(this, arguments);
+      }
       roots.set(this, entry);
     }
     // takeRecords closes the ordering gap before the MutationObserver callback runs.

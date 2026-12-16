@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.16 — 2026-12-15
+
+- Observe direct child changes along cached transcript ancestor paths for removal cleanup. Keep row membership tracking scoped to each transcript.
+- Rebuild paths after moves and discard partial registrations on observer errors. Affected roots fall back to native queries.
+- Cover concurrent moves, registration failures, sibling isolation and unrelated content updates in the lifecycle fixture.
+
+## 0.1.15 — 2026-12-15
+
+- Harden the timestamp cache against runtime time-zone changes, historical second-level offsets and Date method overrides; permanent regressions cover DST, Kathmandu, New York, Lord Howe and Monrovia.
+- Add accessible 10-second sampling controls and bounded attribution assertions to the offline browser fixture. Sampling can show local LoAF script/invoker information and slow-event target tags/classes, with longtask fallback; no message or draft text is sampled or uploaded.
+- Keep the split A/B runner as diagnostic-only: the retained artifact lacks per-cache statistics and does not establish cache hits or a valid isolated performance delta, so this release makes no cache-speed or live-PI claim.
+
 ## 0.1.14 — 2026-12-11
 
 - Keep timestamp cache output current across system time-zone changes; keep pre-1970 dates on the native path. Add default-locale and time-zone regression tests.
