@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { DEFAULT_OPTIONS, STORAGE_KEY, normalizeOptions, buildHostCss, createEngine } from "../renderer/core.mjs";
 import { percentile95, startSample } from "../renderer/probe.mjs";
@@ -7,13 +6,6 @@ import { installTimestampCache } from "../renderer/timestamp.mjs";
 
 const TIME = { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false };
 const DATE_TIME = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false };
-
-test("manifest keeps the checked beta.2-through-beta.4 compatibility range", async () => {
-  const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
-  assert.equal(manifest.version, "0.1.18");
-  assert.equal(manifest.engines.piDesktop, ">=0.25.0-beta.2 <0.25.0-beta.5");
-  assert.deepEqual(manifest.permissions, ["renderer.extension"]);
-});
 
 test("timestamp cache keeps PI output, reuses formatters and restores natives", () => {
   const nativeString = Date.prototype.toLocaleString, nativeTime = Date.prototype.toLocaleTimeString;
@@ -120,44 +112,6 @@ test("timestamp cache reuses a formatter for the default locale", () => {
     assert.equal(date.toLocaleTimeString(undefined, options), expected);
     assert.deepEqual([cache.stats().hits, cache.stats().misses], [1, 1]);
   } finally { cache.dispose(); }
-});
-
-test("failed timestamp installation rolls back both methods and descriptors", () => {
-  for (const silent of [false, true]) {
-    class LocalDate extends Date {}
-    const native = Date.prototype.toLocaleString, nativeTime = Date.prototype.toLocaleTimeString;
-    Object.defineProperty(LocalDate.prototype, "toLocaleString", { value: native, writable: true, configurable: true });
-    Object.defineProperty(LocalDate.prototype, "toLocaleTimeString", silent
-      ? { get: () => nativeTime, set() {}, configurable: true }
-      : { value: nativeTime, writable: false, configurable: true });
-    const before = Object.getOwnPropertyDescriptors(LocalDate.prototype);
-    assert.throws(() => installTimestampCache({ Date: LocalDate, Intl }));
-    assert.deepEqual(Object.getOwnPropertyDescriptors(LocalDate.prototype), before);
-  }
-});
-
-test("failed row-cache startup releases the engine style and timestamp hooks", () => {
-  class LocalDate extends Date {}
-  const before = Object.getOwnPropertyDescriptors(LocalDate.prototype);
-  const env = { ...engineEnv(), Date: LocalDate, Intl,
-    Element: class { querySelectorAll() {} },
-    MutationObserver: class { constructor() { throw new Error("Simulated observer construction failure"); } },
-  };
-  assert.throws(() => createEngine(env), /Simulated observer construction failure/);
-  assert.equal(env.nodes.length, 0, "failed startup must not leave a host style");
-  assert.deepEqual(Object.getOwnPropertyDescriptors(LocalDate.prototype), before);
-});
-
-test("timestamp installation rejects accessor hooks without calling their setters", () => {
-  class LocalDate extends Date {}
-  const native = Date.prototype.toLocaleString;
-  let current = native, writes = 0;
-  Object.defineProperty(LocalDate.prototype, "toLocaleString", {
-    get: () => current, set(value) { writes++; current = value; },
-  });
-  assert.throws(() => installTimestampCache({ Date: LocalDate, Intl }), /cannot replace accessor/);
-  assert.equal(current, native);
-  assert.equal(writes, 0);
 });
 
 test("engine toggles the timestamp cache with its options", () => {

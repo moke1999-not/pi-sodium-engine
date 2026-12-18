@@ -28,7 +28,7 @@ export function createEngine(env = window) {
   let options = normalizeOptions(raw);
   let disposed = false;
   const style = env.document.createElement("style");
-  style.setAttribute("data-pi-sodium-engine", "0.1.18");
+  style.setAttribute("data-pi-sodium-engine", "0.1.16");
   style.textContent = buildHostCss(options);
   // injectStyle is intentionally slot-scoped. This owned node is an explicit
   // host-DOM compatibility layer under the trusted renderer.extension grant.
@@ -45,14 +45,8 @@ export function createEngine(env = window) {
     if (wanted && !rows) rows = installRowObservationCache(env);
     else if (!wanted && rows) { rows.dispose(); rows = null; }
   };
-  const dispose = () => {
-    if (disposed) return;
-    disposed = true;
-    try { applyTimestamps(); }
-    finally { try { applyRows(); } finally { style.remove(); } }
-  };
-  try { applyTimestamps(); applyRows(); }
-  catch (error) { dispose(); throw error; }
+  applyTimestamps();
+  applyRows();
   return {
     getTimestampStats: () => timestamps?.stats() ?? null,
     getRowObservationStats: () => rows?.stats() ?? null,
@@ -67,6 +61,12 @@ export function createEngine(env = window) {
       try { env.localStorage.setItem(STORAGE_KEY, JSON.stringify(options)); storageAvailable = true; }
       catch { storageAvailable = false; }
     },
-    dispose,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      applyTimestamps();
+      applyRows();
+      style.remove();
+    },
   };
 }

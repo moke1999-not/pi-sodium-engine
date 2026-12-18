@@ -1,18 +1,5 @@
 # Changelog
 
-## 0.1.18 — 2026-12-17
-
-- Bound the PI-Desktop beta compatibility declaration to `>=0.25.0-beta.2 <0.25.0-beta.5`; source-audited beta.2 and beta.4, with beta.3 not independently inspected.
-- Verify renderer loading, permission, composer slot, React import-map, row-query, and timestamp-format contracts against both target source revisions.
-- Update package version and compatibility documentation; no renderer behavior or dependency changes.
-
-## 0.1.17 — 2026-12-17
-
-- Roll back partially installed timestamp hooks and restore their original property descriptors. Reject accessor-owned methods without invoking setters.
-- Release the engine-owned style and any installed cache hooks when initialization fails.
-- Keep extra non-enumerable, inherited Intl options and accessor-based options on the native formatting path; preserve Invalid Date handling and native option errors.
-- Add failure-injection and native-compatibility regressions; include timestamp tests in the default test command. No new performance claim or live-PI installation.
-
 ## 0.1.16 — 2026-12-15
 
 - Observe direct child changes along cached transcript ancestor paths for removal cleanup. Keep row membership tracking scoped to each transcript.
@@ -22,13 +9,14 @@
 ## 0.1.15 — 2026-12-15
 
 - Harden the timestamp cache against runtime time-zone changes, historical second-level offsets and Date method overrides; permanent regressions cover DST, Kathmandu, New York, Lord Howe and Monrovia.
-- Add accessible 10-second sampling controls and bounded attribution assertions to the offline browser fixture.
+- Add accessible 10-second sampling controls and bounded attribution assertions to the offline browser fixture. Sampling can show local LoAF script/invoker information and slow-event target tags/classes, with longtask fallback; no message or draft text is sampled or uploaded.
 - Keep the split A/B runner as diagnostic-only: the retained artifact lacks per-cache statistics and does not establish cache hits or a valid isolated performance delta, so this release makes no cache-speed or live-PI claim.
 
 ## 0.1.14 — 2026-12-11
 
+- Keep timestamp cache output current across system time-zone changes; keep pre-1970 dates on the native path. Add default-locale and time-zone regression tests.
 - Withdraw the 0.1.13 `contain: layout paint` rule on the width-handle overlay. It shipped without a recording that showed a layout or paint bottleneck there, which the updated optimization plan (sections 8.7 and 14.2, P3) requires before any browser-rendering change.
-- Map the README status table to the plan's new session-switch acceptance (14.4) and P3 rules. No runtime behavior changes beyond the withdrawal.
+- Map the README status table to the plan's new session-switch acceptance (14.4) and P3 rules; retain native visible motion.
 
 ## 0.1.13 — 2026-12-11
 
