@@ -443,6 +443,37 @@ try {
     check('repeat '+i+': unload is idempotent', await page.evaluate(() => fixture.slots()), 0);
     check('repeat '+i+': style removed', await page.locator('style[data-pi-sodium-engine]').count(), 0);
   }
+  const failedLoads = await page.evaluate(() => {
+    const proto = Date.prototype, names = ['toLocaleString', 'toLocaleTimeString'];
+    const descriptors = Object.fromEntries(names.map(name => [name, Object.getOwnPropertyDescriptor(proto, name)]));
+    const observer = window.MutationObserver, query = Element.prototype.querySelectorAll;
+    const before = JSON.stringify(fixture.snapshot()), results = [];
+    for (const kind of ['timestamp', 'rows']) {
+      let failed = false;
+      try {
+        if (kind === 'timestamp') Object.defineProperty(proto, 'toLocaleTimeString', { ...descriptors.toLocaleTimeString, writable: false });
+        else window.MutationObserver = class { constructor() { throw new Error('Simulated observer construction failure'); } };
+        try { fixture.load(); } catch (error) { failed = error instanceof Error; }
+      } finally {
+        Object.defineProperty(proto, 'toLocaleTimeString', descriptors.toLocaleTimeString);
+        window.MutationObserver = observer;
+        fixture.unload();
+      }
+      results.push({ kind, failed,
+        methods: names.every(name => proto[name] === descriptors[name].value) && Element.prototype.querySelectorAll === query,
+        ownedNodes: document.querySelectorAll('style[data-pi-sodium-engine],style[data-pi-sodium-dock],style[data-fixture-sdk-style]').length,
+        resources: [fixture.slots(), fixture.layers()],
+        state: JSON.stringify(fixture.snapshot()) === before && fixture.sameNodes(),
+      });
+    }
+    return results;
+  });
+  for (const result of failedLoads) {
+    check(result.kind+': startup failure is surfaced', result.failed, true);
+    check(result.kind+': failed load restores date and row methods', result.methods, true);
+    check(result.kind+': failed load releases styles, slots and layers', [result.ownedNodes, ...result.resources], [0, 0, 0]);
+    check(result.kind+': failed load preserves draft, selection, focus and scroll', result.state, true);
+  }
   await page.evaluate(() => {
     document.querySelector(".composer-dock-docked").classList.remove("composer-dock-docked");
     fixture.load();

@@ -1,18 +1,21 @@
-# pi 钠引擎 0.1.16
+# pi 钠引擎 0.1.18
 
 PI-Desktop 主界面性能插件，提供隐藏会话装饰动画暂停、消息时间戳和行查询缓存，以及按需性能采样。不缩短、跳过或移除任何可见动效。
 
-**普通用户请从 [Release v0.1.16](https://github.com/moke1999-not/pi-sodium-engine/releases/tag/v0.1.16) 的 Assets 下载 [`local.pi-sodium-engine-0.1.16.piplug`](https://github.com/moke1999-not/pi-sodium-engine/releases/download/v0.1.16/local.pi-sodium-engine-0.1.16.piplug)，不要使用源码 ZIP。**
+
+**普通用户请从 [Release v0.1.18](https://github.com/moke1999-not/pi-sodium-engine/releases/tag/v0.1.18) 的 Assets 下载 [`local.pi-sodium-engine-0.1.18.piplug`](https://github.com/moke1999-not/pi-sodium-engine/releases/download/v0.1.18/local.pi-sodium-engine-0.1.18.piplug)，不要用源码 ZIP 安装。**
 
 ## 当前能力
 
 - 会话的宿主容器被标记为不可见时，暂停六类已确认的循环装饰动画；重新可见后从暂停时的相位续播，不销毁节点、不重播入场动画；这不等于继续推进不可见期间的墙钟相位。
 - 保留所有可见动画的时长、缓动、过渡属性、布局终点、展开语义和减少动态效果偏好，包括左侧边栏开关动画。
 - 聊天输入框左侧有足够空位时，「钠引擎」位于 MemOS 左边；空间不足但左侧栏仍可容纳时，移到输入框左下方（绿色框位置）；极窄窗口则落到输入框下方。设置面板始终跟随按钮。
-- 采样显示 RAF 帧间隔 P95、长动画帧（支持时优先使用 LoAF，否则回退到 longtask）次数/总时长和浏览器上报的交互时长 P95。结果还可显示有限的慢帧脚本/调用来源与慢交互目标标签、类名；这些归因信息只在本地展示，不读取聊天或草稿文本、不上传。采样只在用户点击后运行；结束、取消、切到后台或卸载时释放观察器与 RAF。
-- 「消息时间戳」开关（默认开）复用 Intl.DateTimeFormat。它只拦截与 PI 消息时间戳完全相同的两种 Date#toLocaleString / toLocaleTimeString 调用（单个语言代码或省略 locale、固定选项、有效日期），输出与原生一致；其他调用原样交给原生方法。关闭或卸载时，若方法仍属本插件则恢复原值；被后装包装器保留的旧函数也只转发原方法，不再重建缓存。缓存按当前本地时区偏移格式化，1970 年前与历史秒级偏移日期保留原生路径，并忽略日期实例上覆盖的偏移方法。宿主若已应用时间戳补丁，这个开关不再有收益。
-- 「消息行观察」开关默认开启。只缓存 `.thread-content` 容器内的 `[data-message-id], [data-minimap-id]` 查询。增删消息行或修改标记属性时立即丢弃旧 `NodeList`，下次查询再重建；流式更新文字时复用缓存。观察器仍检查变动节点自身的行标记，只对有子元素的节点检查后代。共享移除观察器只监听缓存容器各级祖先的直接子节点变化，容器移动后重建监听路径，注册失败时受影响容器回退原生查询。容器移出文档后清理缓存及对应观察器；最后一个容器释放时也断开共享移除观察器。仍挂载的隐藏会话和同轮 DOM 操作中的重新挂载保持缓存；已脱离文档、位于其他文档或 Shadow DOM 中的查询直接转发原方法。关闭或卸载会断开所有观察器；保留后装的查询方法，旧包装器仅转发原方法。此实现依据 beta.2 的 DOM 结构和分页代码。
+- 采样显示 RAF 帧间隔 P95、主线程长任务次数/总时长和浏览器上报的交互时长 P95。采样只在用户点击后运行；结束、取消、切到后台或卸载时释放观察器与 RAF。
+- 「消息时间戳」开关（默认开）复用 Intl.DateTimeFormat。它只拦截与 PI 消息时间戳完全相同的两种 Date#toLocaleString / toLocaleTimeString 调用（单个语言代码、固定选项、有效日期），输出与原生一致；其他调用原样交给原生方法。关闭或卸载时，若方法仍属本插件则恢复原值；被后装包装器保留的旧函数也只转发原方法，不再重建缓存。宿主若已应用时间戳补丁，这个开关不再有收益。
+- 「消息行观察」开关默认开启。只缓存 `.thread-content` 容器内的 `[data-message-id], [data-minimap-id]` 查询。增删消息行或修改标记属性时立即丢弃旧 `NodeList`，下次查询再重建；流式更新文字时复用缓存。观察器仍检查变动节点自身的行标记，只对有子元素的节点检查后代。共享移除观察器只监听容器各级祖先的直接子节点变化。容器移动后重建监听路径，注册失败时受影响的容器回退到原生查询。容器移出文档后，在 MutationObserver 回调中清理缓存及对应观察器，最后一个容器释放时也断开共享移除观察器。仍挂载的隐藏会话和同轮 DOM 操作中的重新挂载保持缓存；已脱离文档、位于其他文档或 Shadow DOM 中的查询直接转发原方法。关闭或卸载会断开所有观察器。若其他代码已接管查询方法，插件会保留该方法，旧包装器会将查询直接转给原方法。beta.2 与 beta.4 的 DOM 结构和分页查询已核对一致。
 - 开关即时生效，设置保存在本机当前 renderer origin 的命名空间 localStorage 中。关闭或卸载后移除本插件样式；无需修复安装文件。
+- 0.1.17 修复缓存初始化失败后的补丁和样式残留。时间戳缓存只接受精确的数据属性选项；包含 getter、额外非枚举或继承 Intl 选项的调用交给原生处理，保留输出与异常语义。日期方法已被访问器接管时停止安装，且不调用其 setter。
+- 0.1.18 将 PI 兼容范围限制在 `>=0.25.0-beta.2 <0.25.0-beta.5`；复核 beta.2 与 beta.4 两端源码。beta.3 没有单独做源码核对。未更改插件运行逻辑或增加依赖。
 
 不读取消息或输入内容，不改写流式协议，不读取文件、不联网、不上传遥测，不改变模型速度、后台 Agent 执行、草稿归属、发送/停止、复制、搜索或权限状态。
 
@@ -20,11 +23,9 @@ PI-Desktop 主界面性能插件，提供隐藏会话装饰动画暂停、消息
 
 1. 在 PI-Desktop 打开「插件」页面。
 2. 打开页面顶部的更多菜单，选择「安装插件包」（英文为 Install plugin package）。
-3. 从上方 Release 下载并选择 `local.pi-sodium-engine-0.1.16.piplug`，或使用本目录 dist 中的同名文件；`.sha256` 仅用于完整性校验。
+3. 选择本目录 dist 中的 local.pi-sodium-engine-0.1.18.piplug。
 4. 审核并允许 renderer.extension 权限，启用插件。该权限允许代码运行在主窗口，属于高风险权限，应只授予可信代码；本包没有网络或文件权限。
 5. 打开聊天会话，点击输入框左侧或下方的「钠引擎」，可开关优化或开始采样。
-
-Release 附件中的 `.piplug` 才是安装包；`.sha256` 仅用于校验，`Source code (zip/tar.gz)` 是源码归档，历史 `.patch` 仅供开发者审查，均不能代替插件安装包。
 
 也可以通过「加载开发插件」选择本目录。安装包是未签名的本地开发包；不是插件市场发布版本。
 
@@ -32,7 +33,11 @@ Release 附件中的 `.piplug` 才是安装包；`.sha256` 仅用于校验，`So
 
 ## 兼容范围与实现边界
 
-历史专项开发验证使用 PI-Desktop 0.25.0-beta.2 源码，提交 3f280e396d42f2a287201e0ee377dc89f6f80530。manifest 的 engines 是兼容声明，不代替宿主实际校验；其他版本需要重新核对选择器和 SDK。
+本版兼容范围为 `>=0.25.0-beta.2 <0.25.0-beta.5`，范围包括 beta.2、beta.3、beta.4；源码只核对了 beta.2 和 beta.4，beta.3 未单独核对。该范围排除 beta.5、release candidate 与尚未核对的 `0.25.0` 稳定版。beta.4 官方发布 tag `v0.25.0-beta.4` 指向提交 `814b2ae765f92d9bea56ef8b7a9fb8581d663a94`；本地 beta.4 集成源码提交 `e213fbfe2fdfd9a565a814fe57d7cf0f21f13016` 的 package.json 也标为 `0.25.0-beta.4`，两者是不同提交，不混作一个 tag。beta.2 对照源码为 `3f280e396d42f2a287201e0ee377dc89f6f80530`。
+
+beta.4 集成 loader 保留 `onLoad(pi)`/`onUnload()`、`renderer.extension`、单个 `composerControl` 左侧注册、`ui.injectStyle` 与 `ui.openLayer`；同时新增 `slots.batch`、`createScope`、可调用且带 `update` 的 slot handle、延迟 slot loader 和导入前安装 React import map。本插件只使用原有单项注册/清理函数及 UI API，不依赖新增接口。beta.4 transcript 的 `ThinkingRow` 复用既有 `.text-shimmer-peak`，现有隐藏会话规则仍覆盖其 CSS shimmer；另有一次性 300ms Web Animations API rise，不受 CSS `animation-play-state` 控制。该短暂动画不是已测热点，本版不拦截它，也不声称已降低 beta.4 的端到端渲染成本。
+
+`engines.piDesktop` 是作者兼容元数据，PI 本地插件运行时不据此执行版本门禁；实际加载仍依赖 manifest 的 `renderer` 路径、`renderer.extension` 授权、项目范围与 renderer 模块的 `onLoad(pi)`。改窄/改宽该字段不会改变这些实际加载条件。源码选择器与两种日期选项已对照 beta.4 的 transcript 代码复核。
 
 renderer 插件使用官方 slots.register、ui.injectStyle 和 ui.openLayer。官方 injectStyle 只影响插件自己的 UI；暂停宿主动效所用的 CSS 是一个**明确、可撤销的宿主 DOM 兼容层**，通过插件自己持有的 style 节点注入，并非稳定的性能 API。选择器来自目标源码；宿主改类名后可能不生效，应关闭并升级插件。它与现有主题叠加，不替换主题。
 
@@ -49,7 +54,7 @@ renderer 插件使用官方 slots.register、ui.injectStyle 和 ui.openLayer。�
 
 已知宿主限制：beta.2 文件差异卡片在渐现中切走、返回时，原生动画可能取消并重建；关闭插件也能复现。严格无重播验收尚未通过，详见 [验证记录](VALIDATION.md)。本插件没有修复宿主的这项行为。
 
-窄窗尺寸反馈：0.1.9 使用插件自有 CSS 稳定宽度把手的观察盒，并裁切 dock 覆盖区域。隔离 Electron A/B 在 650 px 下，基线三轮均复现 `ResizeObserver loop completed with undelivered notifications.`，候选三轮均未复现；16 项会话、焦点、滚动锚点与布局检查通过。这是历史隔离源码夹具结果，本次发布未重跑 Electron A/B；本次独立浏览器回归另列于验证记录，不作为已安装 PI 的集成验收。
+窄窗尺寸反馈：0.1.9 使用插件自有 CSS 稳定宽度把手的观察盒，并裁切 dock 覆盖区域。隔离 Electron A/B 在 650 px 下，基线三轮均复现 `ResizeObserver loop completed with undelivered notifications.`，候选三轮均未复现；16 项会话、焦点、滚动锚点与布局检查通过。这是隔离源码夹具结果，不是已安装 PI 的集成验收。
 
 ## 方案映射：已做与未做
 
@@ -79,12 +84,9 @@ renderer 插件使用官方 slots.register、ui.injectStyle 和 ui.openLayer。�
 
 运行插件不需要 npm、Python、Node 安装包或任何第三方运行时依赖；React / ReactDOM 由 PI 的 import map 提供。开发测试依赖只在本目录 node_modules，不进入 piplug。
 
-- node --test test/core.test.mjs test/timestamp.test.mjs：配置、样式、存储、清理、采样上限与时区/DST/历史偏移回归。
-- 采样归因结果包含有界字符串及数组，不是纯数字聚合；LoAF 与 longtask 的口径不同，不能直接跨环境比较。实例输出不作为性能收益证明。
+- npm test：运行核心与时区回归，包括配置、安装失败回滚、原生日期选项、存储失败、清理与采样上限。
 - node test/browser.mjs：独立 Edge 无头夹具，加载真实 renderer 模块并模拟 SDK；不是已安装 PI 的集成测试。
-- node test/row-cache-lifecycle.mjs：独立 Edge 生命周期回归；`--baseline` 需要先将已发布 0.1.6 的 `renderer/row-cache.mjs` 保存为 `test/artifacts/pre-0.1.7-renderer-row-cache.mjs`；该临时基线文件不进入版本控制或安装包。
+- node test/row-cache-lifecycle.mjs：独立 Edge 生命周期回归；加 --baseline 可对照本地保留的 0.1.6 行缓存源码。
 - python scripts/pack.py：生成 store-only ZIP 格式的 piplug 和 SHA-256 文件，只打包 10 个明确列出的运行与说明文件，不包含宿主补丁资源。
 
-本机验证结果与限制见 VALIDATION.md。本次发布未安装、重启或向正在使用的 PI 安装目录写入内容。
-
-历史宿主源码补充文件仍保留在 `dist/`，仅供匹配基线的开发者手工审查、应用和重建；本插件安装不会自动应用。安装包只含 10 个明确列出的运行与说明文件，不含宿主补丁、依赖、测试截图或本机配置。
+本机验证结果与限制见 VALIDATION.md。插件包尚未安装，PI 安装目录未写入内容。

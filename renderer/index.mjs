@@ -143,7 +143,7 @@ function ComposerControl() {
                 h("li", { key: i }, event.type + " " + ms(event.durationMs) + " · " + (event.target || "未知目标"))))) : null,
             report.truncated ? h("p", null, "样本达到上限；百分位仅覆盖保留样本。") : null) : null),
         h("small", null, "帧间隔不是渲染耗时；阻塞时间表示主线程没有机会处理输入；交互统计仅含浏览器上报的 ≥16 ms 事件。")),
-      h("p", { className: "sodium-boundary" }, "0.1 兼容层 · 基于 PI 0.25.0-beta.2 源码。时间戳缓存只接管 PI 消息时间所用的两种日期格式；消息行观察只缓存精确行选择器并监听行成员变化；其余调用走原生方法，未接管 React 订阅、Markdown 解析或流式事件。")), layer.element));
+      h("p", { className: "sodium-boundary" }, "0.1 兼容层 · 已核对 PI 0.25.0-beta.2 与 beta.4。时间戳缓存只接管 PI 消息时间所用的两种日期格式；消息行观察只缓存精确行选择器并监听行成员变化；其余调用走原生方法，未接管 React 订阅、Markdown 解析或流式事件。")), layer.element));
 }
 
 
