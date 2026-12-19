@@ -25,28 +25,46 @@ export function createEngine(env = window) {
   let storageAvailable = true;
   try { raw = JSON.parse(env.localStorage.getItem(STORAGE_KEY) || "null"); }
   catch { storageAvailable = false; }
-  let options = normalizeOptions(raw);
+  let options;
   let disposed = false;
   const style = env.document.createElement("style");
-  style.setAttribute("data-pi-sodium-engine", "0.1.16");
-  style.textContent = buildHostCss(options);
+  style.setAttribute("data-pi-sodium-engine", "0.1.20");
   // injectStyle is intentionally slot-scoped. This owned node is an explicit
   // host-DOM compatibility layer under the trusted renderer.extension grant.
   env.document.head.append(style);
   let timestamps = null;
   let rows = null;
-  const applyTimestamps = () => {
-    const wanted = !disposed && options.enabled && options.timestampCache;
-    if (wanted && !timestamps) timestamps = installTimestampCache(env);
-    else if (!wanted && timestamps) { timestamps.dispose(); timestamps = null; }
+  function apply(next) {
+    const wantTime = next.enabled && next.timestampCache;
+    const wantRows = next.enabled && next.rowObservationCache;
+    const pause = next.enabled && next.hiddenMotion;
+    // Install before releasing active hooks so a failed toggle can be retried.
+    let newTime, newRows;
+    try {
+      if (wantTime && !timestamps) newTime = installTimestampCache(env);
+      if (wantRows && !rows) newRows = installRowObservationCache(env);
+      if (!options || pause !== (options.enabled && options.hiddenMotion)) style.textContent = buildHostCss(next);
+    } catch (error) {
+      try { newTime?.dispose(); } finally { newRows?.dispose(); }
+      throw error;
+    }
+    if (!wantTime) timestamps?.dispose();
+    if (!wantRows) rows?.dispose();
+    timestamps = wantTime ? timestamps ?? newTime : null;
+    rows = wantRows ? rows ?? newRows : null;
+    options = next;
+  }
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    try { timestamps?.dispose(); }
+    finally {
+      try { rows?.dispose(); }
+      finally { timestamps = rows = null; style.remove(); }
+    }
   };
-  const applyRows = () => {
-    const wanted = !disposed && options.enabled && options.rowObservationCache;
-    if (wanted && !rows) rows = installRowObservationCache(env);
-    else if (!wanted && rows) { rows.dispose(); rows = null; }
-  };
-  applyTimestamps();
-  applyRows();
+  try { apply(normalizeOptions(raw)); }
+  catch (error) { dispose(); throw error; }
   return {
     getTimestampStats: () => timestamps?.stats() ?? null,
     getRowObservationStats: () => rows?.stats() ?? null,
@@ -54,19 +72,10 @@ export function createEngine(env = window) {
     getStorageAvailable: () => storageAvailable,
     setOptions(patch) {
       if (disposed) return;
-      options = normalizeOptions({ ...options, ...patch });
-      style.textContent = buildHostCss(options);
-      applyTimestamps();
-      applyRows();
+      apply(normalizeOptions({ ...options, ...patch }));
       try { env.localStorage.setItem(STORAGE_KEY, JSON.stringify(options)); storageAvailable = true; }
       catch { storageAvailable = false; }
     },
-    dispose() {
-      if (disposed) return;
-      disposed = true;
-      applyTimestamps();
-      applyRows();
-      style.remove();
-    },
+    dispose,
   };
 }

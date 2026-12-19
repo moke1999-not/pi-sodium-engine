@@ -85,9 +85,8 @@ export function installRowObservationCache(env = globalThis) {
     } while (retry);
   }
   const invalidate = (entry, records) => {
-    if (!touchesRows(records)) return;
+    if (entry.value === null || !records.length || !touchesRows(records)) return;
     entry.value = null;
-    entry.dirty = true;
     stats.invalidations++;
   };
   const patched = function (selectors) {
@@ -103,7 +102,7 @@ export function installRowObservationCache(env = globalThis) {
         const oldest = roots.keys().next().value;
         release(oldest);
       }
-      entry = { value: null, dirty: true, observer: null };
+      entry = { value: null, observer: null };
       entry.observer = new MutationObserverCtor(records => invalidate(entry, records));
       try {
         entry.observer.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ATTRIBUTES });
@@ -118,9 +117,8 @@ export function installRowObservationCache(env = globalThis) {
     // takeRecords closes the ordering gap before the MutationObserver callback runs.
     const pending = entry.observer.takeRecords?.() || [];
     invalidate(entry, pending);
-    if (entry.dirty) {
+    if (entry.value === null) {
       entry.value = native.call(this, selectors);
-      entry.dirty = false;
       stats.misses++;
     } else stats.hits++;
     // shortcut: matching transcript queries share a static NodeList until invalidation.

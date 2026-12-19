@@ -4,12 +4,11 @@ import { createEngine } from "./core.mjs";
 import { startSample } from "./probe.mjs";
 
 let runtime;
-const launcherWidth = 96;
-// MemOS occupies 104px with a 12px gap from the composer.
-const memosClearance = 120;
-const edgeInset = 4;
-const belowDockGap = 20;
+// Match the MemOS corner control and stack above it without depending on its lifecycle.
+const launcherWidth = 104;
 const launcherHeight = 28;
+const cornerGap = 12;
+const edgeInset = 4;
 const labels = [
   ["enabled", "启用优化", "关闭后立即恢复 PI 原生样式。"],
   ["hiddenMotion", "隐藏会话", "仅暂停已知装饰动画；后台任务照常执行。"],
@@ -34,9 +33,7 @@ function ComposerControl() {
     const measure = () => {
       const shellBounds = shell.getBoundingClientRect();
       const dockGap = shellBounds.left - dock.getBoundingClientRect().left;
-      if (dockGap >= launcherWidth + memosClearance + edgeInset) setPlacement("left");
-      else if (shellBounds.left >= launcherWidth + belowDockGap) setPlacement("below-left");
-      else setPlacement("below");
+      setPlacement(dockGap >= launcherWidth + cornerGap + 8 ? "left" : "below");
     };
     const observer = new ResizeObserver(measure);
     observer.observe(dock);
@@ -143,16 +140,16 @@ function ComposerControl() {
                 h("li", { key: i }, event.type + " " + ms(event.durationMs) + " · " + (event.target || "未知目标"))))) : null,
             report.truncated ? h("p", null, "样本达到上限；百分位仅覆盖保留样本。") : null) : null),
         h("small", null, "帧间隔不是渲染耗时；阻塞时间表示主线程没有机会处理输入；交互统计仅含浏览器上报的 ≥16 ms 事件。")),
-      h("p", { className: "sodium-boundary" }, "0.1 兼容层 · 基于 PI 0.25.0-beta.2 源码。时间戳缓存只接管 PI 消息时间所用的两种日期格式；消息行观察只缓存精确行选择器并监听行成员变化；其余调用走原生方法，未接管 React 订阅、Markdown 解析或流式事件。")), layer.element));
+      h("p", { className: "sodium-boundary" }, "0.1 兼容层 · 已核对 PI 0.25.0-beta.2 与 beta.4。时间戳缓存只接管 PI 消息时间所用的两种日期格式；消息行观察只缓存精确行选择器并监听行成员变化；其余调用走原生方法，未接管 React 订阅、Markdown 解析或流式事件。")), layer.element));
 }
 
 
 const styles = ".sodium-control{display:inline-flex;align-items:center;font-size:12px;color:var(--ds-text-primary,inherit)}" +
 ".sodium-control button,.sodium-panel button{font:inherit;color:inherit;background:var(--ds-bg-elevated,var(--ds-bg-primary,#fff));border:1px solid var(--ds-border,#b8b8b8);border-radius:6px;padding:5px 9px;cursor:pointer}" +
 ".sodium-control button:hover,.sodium-panel button:hover{background:var(--ds-bg-hover,#eee)}.sodium-control button:focus-visible,.sodium-panel button:focus-visible,.sodium-panel input:focus-visible{outline:2px solid var(--ds-accent,#2766c4);outline-offset:3px}" +
-`.sodium-control[data-placement="left"],.sodium-control[data-placement="below-left"],.sodium-control[data-placement="below"]{position:absolute;pointer-events:auto;width:${launcherWidth}px}.sodium-control[data-placement="left"]{right:calc(100% + ${memosClearance}px);bottom:0}.sodium-control[data-placement="below-left"]{right:calc(100% + ${belowDockGap}px);top:calc(100% + ${edgeInset}px)}.sodium-control[data-placement="below"]{left:0;top:calc(100% + ${edgeInset}px)}` +
-".sodium-trigger{display:inline-flex;gap:6px;align-items:center;justify-content:center;min-height:28px;white-space:nowrap}.sodium-state{font-size:11px}" +
-".sodium-control:not([data-placement=inline]) .sodium-trigger{width:100%;box-sizing:border-box;border-radius:var(--radius-full,999px);background:var(--ds-bg-composer,var(--ds-bg-elevated,#fff))}" +
+`.sodium-control[data-placement="left"],.sodium-control[data-placement="below"]{position:absolute;pointer-events:auto;width:${launcherWidth}px}.sodium-control[data-placement="left"]{right:calc(100% + ${cornerGap}px);bottom:${launcherHeight + edgeInset}px}.sodium-control[data-placement="below"]{left:0;top:calc(100% + ${edgeInset}px)}` +
+".sodium-control .sodium-trigger{display:inline-flex;gap:6px;align-items:center;justify-content:center;box-sizing:border-box;min-height:28px;padding:0 8px;font-size:var(--text-xs,12px);border-color:var(--ds-border-strong,var(--ds-border,#b8b8b8));border-radius:var(--radius-md,6px);white-space:nowrap}.sodium-state{font-size:11px}" +
+".sodium-control:not([data-placement=inline]) .sodium-trigger{width:100%;background:var(--ds-bg-composer,var(--ds-bg-elevated,#fff))}" +
 ".sodium-control:not([data-placement=inline]) .sodium-trigger:hover{background:var(--ds-bg-hover,#eee)}" +
 ".sodium-panel{position:fixed;font-size:12px;width:min(360px,calc(100vw - 24px));overflow:auto;box-sizing:border-box;padding:18px;background:var(--ds-bg-primary,#fff);color:var(--ds-text-primary,#202124);border:1px solid var(--ds-border,#b8b8b8);border-radius:10px;box-shadow:0 8px 28px #0003;line-height:1.55;text-align:left;overflow-wrap:anywhere}" +
 ".sodium-panel header{display:flex;align-items:center;justify-content:space-between;gap:12px}.sodium-panel h2{font-size:16px;margin:0}.sodium-panel h3{font-size:13px;margin:0 0 6px}.sodium-panel p{margin:8px 0}.sodium-intro{margin-bottom:16px!important}" +
@@ -160,7 +157,7 @@ const styles = ".sodium-control{display:inline-flex;align-items:center;font-size
 ".sodium-sampling{margin-top:18px;padding-top:16px;border-top:1px solid var(--ds-border,#b8b8b8)}.sodium-report{margin:10px 0}.sodium-panel small,.sodium-boundary{font-size:11px;line-height:1.6}.sodium-boundary{margin-top:16px!important}.sodium-report dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:8px 0}.sodium-report dd{margin:0;font-variant-numeric:tabular-nums}.sodium-attribution{margin-top:10px}.sodium-attribution strong{display:block;font-size:11px}.sodium-attribution ul{padding-left:16px;margin:3px 0}.sodium-attribution li{font-size:11px;overflow-wrap:anywhere}";
 
 // The slot can paint outside its composer, but only the host dock can reserve height.
-const dockSpacing = `.chat-width-handles{inset:0 !important;clip-path:inset(0 0 var(--composer-dock-height,168px) 0)} .composer-dock-docked .sodium-control[data-placement="inline"] { position: absolute; } .composer-dock-docked > .composer-stack:has(.sodium-control[data-placement="below-left"]),.composer-dock-docked > .composer-stack:has(.sodium-control[data-placement="below"]) { padding-bottom: ${launcherHeight + edgeInset + 4}px; }`;
+const dockSpacing = `.chat-width-handles{inset:0 !important;clip-path:inset(0 0 var(--composer-dock-height,168px) 0)} .composer-dock-docked .sodium-control[data-placement="inline"] { position: absolute; } .composer-dock-docked > .composer-stack:has(.sodium-control[data-placement="below"]) { padding-bottom: ${launcherHeight + edgeInset + 4}px; }`;
 
 export function onLoad(pi) {
   onUnload();

@@ -207,7 +207,15 @@ try {
         const inserted = rows().length === 2 && rows()[1].dataset.minimapId === "nested";
         wrapper.remove();
         const removed = rows().length === 1 && rows()[0] === row;
-        return { sameRows, leafScans, inserted, removed };
+        row.removeAttribute("data-message-id");
+        await probe.settle();
+        scans = 0;
+        root.append(wrapper);
+        await probe.settle();
+        row.append(wrapper.cloneNode(true));
+        const rebuilt = rows();
+        return { sameRows, leafScans, inserted, removed, scans,
+          fresh: rebuilt.length === 2 && rebuilt[1] === wrapper.querySelector("p") && rows() === rebuilt };
       } finally {
         Element.prototype.querySelector = original;
         root.remove();
@@ -216,6 +224,8 @@ try {
     });
     check("inline leaf replacement skips descendant scans and keeps cached rows", [mutationWork.leafScans, mutationWork.sameRows], [0, true]);
     check("nested marker insertion and removal still rebuild rows", [mutationWork.inserted, mutationWork.removed], [true, true]);
+    check("invalidated roots skip subsequent scans until the next query", mutationWork.scans, 0);
+    check("rebuild includes both delivered and pending mutations", mutationWork.fresh, true);
     const capacity = await page.evaluate(async () => {
       const roots = Array.from({ length: 33 }, () => probe.root(1));
       for (const root of roots) root.querySelectorAll(probe.selector);

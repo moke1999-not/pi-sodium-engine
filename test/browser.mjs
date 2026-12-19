@@ -86,15 +86,18 @@ const assertDock = async (placement, label) => {
     const trigger = document.querySelector('.sodium-trigger');
     const button = trigger.getBoundingClientRect();
     const bounds = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+    const visual = node => { const css = getComputedStyle(node); return [css.borderRadius, css.fontSize, css.padding, css.borderColor]; };
     return { button: button.toJSON(), composer: bounds('.composer-shell'), dock: bounds('.composer-dock'), memos: bounds('.memos-switch'), panel: bounds('.sodium-panel'),
+      visual: visual(trigger), memosVisual: visual(document.querySelector('.memos-switch')),
       clickable: trigger.contains(document.elementFromPoint(button.x + button.width / 2, button.y + button.height / 2)) };
   });
   const {button, composer, dock, memos, panel, clickable} = geometry;
   check(label+': launcher remains clickable outside the plugin slot', clickable, true);
   if (placement === 'left') {
-    assert.ok(button.left >= dock.left && button.right <= memos.left && Math.abs(button.bottom - composer.bottom) <= 2, JSON.stringify(geometry));
-  } else if (placement === 'below-left') {
-    assert.ok(button.top >= composer.bottom && button.bottom < dock.bottom && Math.abs(button.left - memos.left) <= 2, JSON.stringify(geometry));
+    assert.ok(button.left >= dock.left && Math.abs(button.left - memos.left) <= 1 && Math.abs(button.right - memos.right) <= 1, JSON.stringify(geometry));
+    check(label+': launcher sits 4px above MemOS', Math.round(memos.top - button.bottom), 4);
+    check(label+': launcher matches MemOS size', [button.width, button.height], [memos.width, memos.height]);
+    check(label+': launcher matches MemOS radius, font, padding and border', geometry.visual, geometry.memosVisual);
   } else {
     assert.ok(button.top >= composer.bottom && button.bottom < dock.bottom && Math.abs(button.left - composer.left) <= 2, JSON.stringify(geometry));
   }
@@ -387,11 +390,11 @@ try {
   const wide = await assertDock('left', '1200px with MemOS');
   await page.locator('aside').evaluate(node => node.style.flexBasis = '380px');
   await settle();
-  await assertDock('below-left', 'same viewport with widened sidebar');
+  await assertDock('left', 'same viewport with widened sidebar');
   await mkdir(artifacts, {recursive:true});
   await control().click();
   await page.getByRole('region', {name:'pi 钠引擎设置'}).waitFor({state:'detached'});
-  await page.screenshot({path:resolve(artifacts,'sodium-below-left.png'),fullPage:true});
+  await page.screenshot({path:resolve(artifacts,'sodium-stacked.png'),fullPage:true});
   await control().click();
   await page.getByRole('region', {name:'pi 钠引擎设置'}).waitFor();
   await page.locator('aside').evaluate(node => node.style.removeProperty('flex-basis'));
@@ -401,6 +404,14 @@ try {
   await page.screenshot({path:resolve(artifacts,'sodium-wide.png'),fullPage:true});
   await page.evaluate(() => document.documentElement.dataset.theme='dark');
   await assertLayout('wide dark');
+  await page.locator('.memos-switch').evaluate(node => node.style.display = 'none');
+  await settle();
+  check('MemOS unloaded: launcher keeps its position', await control().boundingBox(), { x: wide.x, y: wide.y, width: wide.width, height: wide.height });
+  await page.locator('.memos-switch').evaluate(node => node.style.removeProperty('display'));
+  await page.setViewportSize({width:650,height:844});
+  await settle();
+  await assertLayout('650px dark');
+  await assertDock('below', '650px viewport');
   await page.setViewportSize({width:390,height:844});
   await settle();
   await assertLayout('390px dark');
@@ -442,6 +453,37 @@ try {
     await page.evaluate(() => fixture.unload());
     check('repeat '+i+': unload is idempotent', await page.evaluate(() => fixture.slots()), 0);
     check('repeat '+i+': style removed', await page.locator('style[data-pi-sodium-engine]').count(), 0);
+  }
+  const failedLoads = await page.evaluate(() => {
+    const proto = Date.prototype, names = ['toLocaleString', 'toLocaleTimeString'];
+    const descriptors = Object.fromEntries(names.map(name => [name, Object.getOwnPropertyDescriptor(proto, name)]));
+    const observer = window.MutationObserver, query = Element.prototype.querySelectorAll;
+    const before = JSON.stringify(fixture.snapshot()), results = [];
+    for (const kind of ['timestamp', 'rows']) {
+      let failed = false;
+      try {
+        if (kind === 'timestamp') Object.defineProperty(proto, 'toLocaleTimeString', { ...descriptors.toLocaleTimeString, writable: false });
+        else window.MutationObserver = class { constructor() { throw new Error('Simulated observer construction failure'); } };
+        try { fixture.load(); } catch (error) { failed = error instanceof Error; }
+      } finally {
+        Object.defineProperty(proto, 'toLocaleTimeString', descriptors.toLocaleTimeString);
+        window.MutationObserver = observer;
+        fixture.unload();
+      }
+      results.push({ kind, failed,
+        methods: names.every(name => proto[name] === descriptors[name].value) && Element.prototype.querySelectorAll === query,
+        ownedNodes: document.querySelectorAll('style[data-pi-sodium-engine],style[data-pi-sodium-dock],style[data-fixture-sdk-style]').length,
+        resources: [fixture.slots(), fixture.layers()],
+        state: JSON.stringify(fixture.snapshot()) === before && fixture.sameNodes(),
+      });
+    }
+    return results;
+  });
+  for (const result of failedLoads) {
+    check(result.kind+': startup failure is surfaced', result.failed, true);
+    check(result.kind+': failed load restores date and row methods', result.methods, true);
+    check(result.kind+': failed load releases styles, slots and layers', [result.ownedNodes, ...result.resources], [0, 0, 0]);
+    check(result.kind+': failed load preserves draft, selection, focus and scroll', result.state, true);
   }
   await page.evaluate(() => {
     document.querySelector(".composer-dock-docked").classList.remove("composer-dock-docked");
@@ -486,7 +528,7 @@ try {
   check('no lifecycle ever duplicated the slot', await page.evaluate(() => fixture.maxSlots()), 1);
   check('no browser page errors', pageErrors, []);
   check('no browser console errors', consoleMessages.filter(message => message.type==='error'), []);
-  console.log(JSON.stringify({ok:true,scope:'source-selector fixture, not installed PI',checks:checks.length,elapsedMs:Math.round(performance.now()-started),artifacts:['test/artifacts/sodium-wide.png','test/artifacts/sodium-below-left.png','test/artifacts/sodium-narrow.png'],console:consoleMessages},null,2));
+  console.log(JSON.stringify({ok:true,scope:'source-selector fixture, not installed PI',checks:checks.length,elapsedMs:Math.round(performance.now()-started),artifacts:['test/artifacts/sodium-wide.png','test/artifacts/sodium-stacked.png','test/artifacts/sodium-narrow.png'],console:consoleMessages},null,2));
 } catch (error) {
   console.error(error.stack || error);
   console.error(JSON.stringify({ok:false,checks,console:consoleMessages,pageErrors},null,2));
