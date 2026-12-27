@@ -10,7 +10,7 @@ const DATE_TIME = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-
 
 test("manifest keeps the checked beta.2-through-beta.4 compatibility range", async () => {
   const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
-  assert.equal(manifest.version, "0.1.20");
+  assert.equal(manifest.version, "0.2.3");
   assert.equal(manifest.engines.piDesktop, ">=0.25.0-beta.2 <0.25.0-beta.5");
   assert.deepEqual(manifest.permissions, ["renderer.extension"]);
 });

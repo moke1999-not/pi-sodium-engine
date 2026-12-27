@@ -1,7 +1,8 @@
 import { installRowObservationCache } from "./row-cache.mjs";
 import { installTimestampCache } from "./timestamp.mjs";
+import { installRenderMemo } from "./render-memo.mjs";
 
-export const DEFAULT_OPTIONS = Object.freeze({ enabled: true, hiddenMotion: true, timestampCache: true, rowObservationCache: true });
+export const DEFAULT_OPTIONS = Object.freeze({ enabled: true, hiddenMotion: true, timestampCache: true, rowObservationCache: true, renderMemo: false });
 export const STORAGE_KEY = "local.pi-sodium-engine.options.v1";
 
 export function normalizeOptions(raw) {
@@ -28,46 +29,50 @@ export function createEngine(env = window) {
   let options;
   let disposed = false;
   const style = env.document.createElement("style");
-  style.setAttribute("data-pi-sodium-engine", "0.1.20");
-  // injectStyle is intentionally slot-scoped. This owned node is an explicit
-  // host-DOM compatibility layer under the trusted renderer.extension grant.
+  style.setAttribute("data-pi-sodium-engine", "0.2.3");
+  // injectStyle is slot-scoped; this owned node is the reversible host-DOM layer.
   env.document.head.append(style);
-  let timestamps = null;
-  let rows = null;
+  const installers = { timestampCache: installTimestampCache, rowObservationCache: installRowObservationCache, renderMemo: installRenderMemo };
+  const hooks = new Map();
   function apply(next) {
-    const wantTime = next.enabled && next.timestampCache;
-    const wantRows = next.enabled && next.rowObservationCache;
-    const pause = next.enabled && next.hiddenMotion;
-    // Install before releasing active hooks so a failed toggle can be retried.
-    let newTime, newRows;
+    const added = new Map();
     try {
-      if (wantTime && !timestamps) newTime = installTimestampCache(env);
-      if (wantRows && !rows) newRows = installRowObservationCache(env);
+      for (const [key, install] of Object.entries(installers)) {
+        if (next.enabled && next[key] && !hooks.has(key)) added.set(key, install(env));
+      }
+      const pause = next.enabled && next.hiddenMotion;
       if (!options || pause !== (options.enabled && options.hiddenMotion)) style.textContent = buildHostCss(next);
     } catch (error) {
-      try { newTime?.dispose(); } finally { newRows?.dispose(); }
+      try { release(added); }
+      catch (cleanupError) { throw new AggregateError([error, cleanupError], "Sodium initialization and rollback failed"); }
       throw error;
     }
-    if (!wantTime) timestamps?.dispose();
-    if (!wantRows) rows?.dispose();
-    timestamps = wantTime ? timestamps ?? newTime : null;
-    rows = wantRows ? rows ?? newRows : null;
+    for (const [key, hook] of hooks) {
+      if (!next.enabled || !next[key]) { hook.dispose(); hooks.delete(key); }
+    }
+    for (const [key, hook] of added) hooks.set(key, hook);
     options = next;
+  }
+  // Every owned hook gets a cleanup attempt, even if one of its peers fails.
+  function release(owned) {
+    let failure;
+    for (const hook of owned.values()) {
+      try { hook.dispose(); } catch (error) { failure ??= error; }
+    }
+    owned.clear();
+    if (failure) throw failure;
   }
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    try { timestamps?.dispose(); }
-    finally {
-      try { rows?.dispose(); }
-      finally { timestamps = rows = null; style.remove(); }
-    }
+    try { release(hooks); } finally { style.remove(); }
   };
   try { apply(normalizeOptions(raw)); }
   catch (error) { dispose(); throw error; }
   return {
-    getTimestampStats: () => timestamps?.stats() ?? null,
-    getRowObservationStats: () => rows?.stats() ?? null,
+    getTimestampStats: () => hooks.get("timestampCache")?.stats() ?? null,
+    getRowObservationStats: () => hooks.get("rowObservationCache")?.stats() ?? null,
+    getRenderMemoStats: () => hooks.get("renderMemo")?.stats() ?? null,
     getOptions: () => ({ ...options }),
     getStorageAvailable: () => storageAvailable,
     setOptions(patch) {

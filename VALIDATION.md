@@ -1,5 +1,38 @@
 # pi 钠引擎验证记录
 
+## 0.2.3 — 2026-12-20
+
+- Register the official, plugin-owned `blockRenderer` for `local.pi-sodium-engine:log`. Explicitly tagged closed fences render as a selectable, scrollable read-only text control with full-source copy; ordinary and streaming fences retain the host renderer.
+- Isolated Edge user-path regression: 1,200 synthetic log lines remain in one text control, copied content and line separators match exactly, slot registration is removed on unload. 38 Node tests and 153 browser assertions passed.
+- This validates the opt-in renderer path, not a general PI transcript or session-switch speedup. No installed PI instance was modified or restarted.
+
+## 0.2.2 bounded row-cache recency — 2026-12-20
+
+- Updated the existing 32-root transcript query cache to refresh root recency on exact-selector hits. Capacity pressure now evicts the least recently queried root while preserving the existing observer release path and native fallback.
+- Regression: 38 Node tests and 28 isolated Edge lifecycle assertions passed. The new capacity case confirms a recently reused root keeps its cached static NodeList while the coldest root is rebuilt; detach still releases all roots and observers.
+- This verifies eviction behavior only; it does not establish a PI session-switch latency improvement. No installed PI instance was modified or restarted.
+
+## 0.2.1 comparison-policy refactor — 2026-12-19
+
+- Separate pure history policy into renderer/history-equality.mjs; retain the existing single history memo target, original-first comparator behavior, private discovery, ownership and clock-change fallback. No additional host component hooks, dependency, permission or storage changes. Experimental reuse remains disabled by default.
+- Running/live histories, changed non-entry props and different list lengths exit before additional clock/deep-data work. Eligible plain data is checked newest-first with ordered keys, data descriptors, equal enumerability, depth <=16 and a 4096-key budget. No message copies are retained.
+- Baseline evidence: new running-history and preflight assertions failed on 0.2.0 before implementation. Final regression: 38 Node tests, 150 isolated Edge browser assertions, 27 row-cache lifecycle assertions passed. Tests cover avoiding entry-key scans on active/length-mismatch paths, avoiding older rebuilt rows after a final-row change, changed content/attachments/revisions, unsupported data, Context/local state, streaming clones, settled reuse after stop, toggles, owned restoration and clock changes. Existing browser checks preserve visible motion, drafts, focus, scroll, settings and the 104x28 MemOS-aligned launcher with narrow-window fallback.
+- Direct comparison: preserved 0.2.0 vs 0.2.1, memo/timestamp/row options enabled in both arms; three interleaved isolated Electron pairs, reversed order in pair two. Official beta.4 source 814b2ae765f92d9bea56ef8b7a9fb8581d663a94, existing dependencies, production profiling build, synthetic 40ms preload responses, 100 messages/session, plan a,b,c,a,b,c,d,a. Nine retained-pane selections per arm.
+- Warm visible median: 48.3 -> 50.0 ms; warm React commit-total median: 43.3 -> 43.5 ms; cold visible median: 119.0 -> 119.1 ms. Per-pair warm medians old/new: 47.6/50.0, 53.3/47.6, 45.7/54.0 ms. No consistent latency improvement was demonstrated; do not promote this refactor as a session-switch speedup.
+- Each switch round: one discovery, nine reuses in both versions. Old fallback-attempt count was 14; new eligible-data-comparison count is 9. The counter now excludes preflight rejections, so the difference alone is not evidence of five eliminated deep scans or CPU savings. Unit assertions establish the specific early exits and reverse traversal behavior.
+- One stream run/version: all 300 deltas and 1800 characters rendered completely. Old fallback-attempt count was 2 and new eligible-comparison count 0, with zero added reuses in both; no streaming-speed claim. Raw results/summary remain in session scratch as sodium021-ab.json and sodium021-ab-summary.json.
+- Installed PI, the user theme/other-plugin combination, beta.2/beta.3 memo injection and long-duration memory are not measured. No installation/restart of the live app. The private hook may become unavailable after host updates; the existing beta.2 difference-card animation replay limitation remains unresolved.
+
+## 0.2.0 runtime history reuse — 2026-12-19
+
+- Runtime module: renderer/render-memo.mjs. Only the existing recognized custom memo comparator is replaced; React fiber ancestry is read for discovery. No fiber/state/Hook or host-file mutation. Existing storage key and renderer.extension permission remain unchanged.
+- Final shipped-runner test: three isolated Electron pairs against official beta.4 source 814b2ae765f92d9bea56ef8b7a9fb8581d663a94, existing toolchain, synthetic preload responses (40 ms), 100 messages/session; plan a,b,c,a,b,c,d,a. Both arms use timestamp/row caches; only the candidate enables runtime memo reuse through createEngine. Order reverses in the second pair. React profiling enabled, minified production bundle; no CPU profiler in this final runner.
+- Nine retained-pane selections per arm: visible median 78.0 -> 92.9 ms; commit-total median per selection 89.3 -> 79.4 ms. Cold visibility median 154.8 -> 151.4 ms. Per-pair warm medians baseline/candidate: 44.7/52.4, 96.7/104.4, 98.9/95.7 ms. No consistent end-to-end benefit: experimental reuse is disabled by default. An earlier unminified CPU-profiled exploration measured 52.3 -> 48.6 ms, but that preliminary result is superseded for release assessment.
+- Every candidate pair: one discovery, 14 additional comparisons, 9 structural-equality reuses. Raw probe outputs remain in session scratch as sodium020-switch-final.json.
+- Separate streaming probe: all 300 deltas/1800 characters rendered correctly; memo active with zero inappropriate history reuses. This verifies correctness, not a streaming-speed improvement.
+- Regression checks: 34 Node tests, 146 isolated browser assertions, 27 row-cache lifecycle assertions passed. New React user path covers equal-data node reuse, changed text, running state, local state, Context changes, disable/re-enable and exact comparator restoration.
+- Not measured in installed PI, beta.2/beta.3 runtime memo injection, the user theme/plugin combination or real user conversations. No claim of eliminating all stalls, faster model output or improved cold rendering. The hook is experimental and may stop recognizing future host builds.
+
 ## 0.1.20 launcher alignment — 2026-12-19
 
 - Scope: isolated Edge source-selector fixture, not the installed PI application or theme.

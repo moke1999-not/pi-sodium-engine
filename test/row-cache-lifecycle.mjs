@@ -227,10 +227,16 @@ try {
     check("invalidated roots skip subsequent scans until the next query", mutationWork.scans, 0);
     check("rebuild includes both delivered and pending mutations", mutationWork.fresh, true);
     const capacity = await page.evaluate(async () => {
-      const roots = Array.from({ length: 33 }, () => probe.root(1));
-      for (const root of roots) root.querySelectorAll(probe.selector);
+      const hot = probe.root(1), roots = Array.from({ length: 32 }, () => probe.root(1));
+      const hotRows = hot.querySelectorAll(probe.selector);
+      const coldRows = roots[0].querySelectorAll(probe.selector);
+      for (const root of roots.slice(1, 31)) root.querySelectorAll(probe.selector);
+      hot.querySelectorAll(probe.selector); // Keep this active root most recently used.
+      roots[31].querySelectorAll(probe.selector);
       const bounded = cache.stats().roots;
-      roots.forEach(root => root.remove());
+      const hotRetained = hot.querySelectorAll(probe.selector) === hotRows;
+      const coldEvicted = roots[0].querySelectorAll(probe.selector) !== coldRows;
+      [hot, ...roots].forEach(root => root.remove());
       await probe.settle();
       const released = cache.stats().roots;
       // Delivery already queued when dispose happens must not recreate the cache.
@@ -242,9 +248,10 @@ try {
       root.remove(); cache.dispose(); cache.dispose();
       await probe.settle();
       const a = root.querySelectorAll(probe.selector), b = root.querySelectorAll(probe.selector);
-      return { bounded, released, roots: cache.stats().roots, observers: probe.active(), passThrough: a !== b, laterKept: Element.prototype.querySelectorAll === later };
+      return { bounded, hotRetained, coldEvicted, released, roots: cache.stats().roots, observers: probe.active(), passThrough: a !== b, laterKept: Element.prototype.querySelectorAll === later };
     });
     check("cache retains the existing 32-root capacity", capacity.bounded, 32);
+    check("LRU retains the recently used root and evicts the cold root", [capacity.hotRetained, capacity.coldEvicted], [true, true]);
     check("capacity eviction and final detach release roots", capacity.released, 0);
     check("dispose wins over queued removals and keeps later wrappers", [capacity.roots, capacity.observers, capacity.passThrough, capacity.laterKept], [0, 0, true, true]);
   }

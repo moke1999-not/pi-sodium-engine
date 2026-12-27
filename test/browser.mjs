@@ -265,7 +265,22 @@ try {
   check('marker removal invalidates cached membership', [rowProbe.afterAttributeRemoveCalls,rowProbe.afterAttributeRemove.includes('fixture-marked')], [5,false]);
   const control = () => page.getByRole('button', {name:/^钠引擎/});
   await control().waitFor();
-  check('one registered slot after load', await page.evaluate(() => fixture.slots()), 1);
+  check('composer and log block renderers registered', await page.evaluate(() => fixture.slots()), 2);
+  check('log renderer uses its namespaced code fence', await page.evaluate(() => fixture.calls.filter(call=>call.slot==='blockRenderer').map(call=>call.language)), ['local.pi-sodium-engine:log']);
+  const largeLog = Array.from({length:1200}, (_, index) => `line ${index} ${'x'.repeat(40)}`).join('\n');
+  await page.evaluate(source => {
+    window.fixtureClipboard='';
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.fixtureClipboard=value;}}});
+    fixture.renderLog(source);
+  }, largeLog);
+  check('large log renderer preserves the complete source in one native text control', await page.evaluate(() => {
+    const root=document.querySelector('.sodium-log-block');
+    return [root.querySelectorAll('textarea').length,root.querySelectorAll('span').length,root.querySelector('textarea')?.value.length];
+  }), [1,1,largeLog.length]);
+  await page.getByRole('button',{name:'复制日志'}).click();
+  await page.getByRole('button',{name:'已复制'}).waitFor();
+  check('large log copy keeps every line and separator', await page.evaluate(() => window.fixtureClipboard), largeLog);
+  await page.evaluate(() => fixture.clearLog());
   check('one owned optimization style', await page.locator('style[data-pi-sodium-engine]').count(), 1);
   await control().click();
   await page.getByRole('region', {name:'pi 钠引擎设置'}).waitFor();
@@ -500,6 +515,76 @@ try {
   } finally {
     await page.evaluate(() => { fixture.unload(); document.querySelector(".composer-dock").classList.add("composer-dock-docked"); });
   }
+  const memoPath = await page.evaluate(async () => {
+    const {createEngine} = await import('/renderer/core.mjs');
+    const h = React.createElement, Context = React.createContext('one');
+    let renders = 0;
+    function Row({entry}) {
+      const context = React.useContext(Context), [count, setCount] = React.useState(0);
+      return h('article', {'data-message-id':entry.message.id}, entry.message.content + ':' + context + ':' + count,
+        h('button', {onClick:() => setCount(value => value + 1)}, 'local state'));
+    }
+    const original = (a,b) => a.entries === b.entries && a.isRunning === b.isRunning;
+    const History = React.memo(function History({entries,isRunning}) {
+      renders++;
+      return h('section', {className:'thread-content','data-running':String(isRunning)},
+        entries.map(entry => h(Row,{key:entry.message.id,entry})));
+    }, original);
+    const before = Object.getOwnPropertyDescriptor(History,'compare');
+    const container = document.createElement('div'); document.body.append(container);
+    const root = ReactDOM.createRoot(container);
+    let engine;
+    const render = (entries,running=false,context='one') => ReactDOM.flushSync(() => root.render(
+      h(Context.Provider,{value:context},h(History,{entries,isRunning:running}))));
+    const entries = [{kind:'message',message:{id:'memo-path',role:'user',content:'original'}}];
+    try {
+      render(entries);
+      const row = container.querySelector('article');
+      engine = createEngine(window);
+      engine.setOptions({renderMemo:true});
+      const supported = engine.getRenderMemoStats().supported;
+      render(structuredClone(entries));
+      const reused = renders === 1 && row === container.querySelector('article');
+      const changed = structuredClone(entries); changed[0].message.content = 'updated';
+      render(changed);
+      const updated = renders === 2 && container.textContent.includes('updated:one:0');
+      render(changed,false,'two');
+      const contextWorks = container.textContent.includes('updated:two:0');
+      ReactDOM.flushSync(() => container.querySelector('button').click());
+      const stateWorks = container.textContent.includes('updated:two:1');
+      render(changed,true,'two');
+      const runningWorks = container.querySelector('section').dataset.running === 'true';
+      const streamBefore = engine.getRenderMemoStats(), rendersBefore = renders;
+      render(structuredClone(changed),true,'two');
+      const activeCloneRenders = renders === rendersBefore + 1;
+      let streamed = changed;
+      for (let i = 0; i < 5; i++) {
+        streamed = structuredClone(streamed); streamed[0].message.content += '.';
+        render(streamed,true,'two');
+      }
+      const streamAfter = engine.getRenderMemoStats();
+      const streamingWorks = container.textContent.includes('updated.....:two:1');
+      const streamSkipsComparison = streamAfter.comparisons === streamBefore.comparisons && streamAfter.reused === streamBefore.reused;
+      render(streamed,false,'two');
+      const stoppedRenders = renders;
+      render(structuredClone(streamed),false,'two');
+      const settledReuseResumes = renders === stoppedRenders;
+      const stats = engine.getRenderMemoStats();
+      engine.setOptions({renderMemo:false});
+      const disabled = History.compare === original;
+      const countBefore = renders;
+      render(structuredClone(changed),true,'two');
+      const originalRestored = renders === countBefore + 1;
+      engine.setOptions({renderMemo:true});
+      const reenabled = engine.getRenderMemoStats().supported;
+      engine.dispose();
+      const restored = Object.getOwnPropertyDescriptor(History,'compare');
+      return {supported,reused,updated,contextWorks,stateWorks,runningWorks,activeCloneRenders,streamingWorks,streamSkipsComparison,settledReuseResumes,disabled,originalRestored,reenabled,
+        exactRestore:restored.value === before.value && restored.writable === before.writable,
+        recordedReuse:stats.reused > 0};
+    } finally {engine?.dispose();ReactDOM.flushSync(() => root.unmount());container.remove();}
+  });
+  for (const [name,passed] of Object.entries(memoPath)) check('memo user path: '+name,passed,true);
   const retainedWrapper = await page.evaluate(() => {
     fixture.load();
     const proto = Element.prototype;

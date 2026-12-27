@@ -38,7 +38,8 @@
     .composer-dock { position:relative; display:flex; justify-content:center; padding:0 16px 8px; pointer-events:none; }
     .composer-stack { width:min(100%, 500px); pointer-events:auto; }
     #composer { position:relative; isolation:isolate; border:1px solid var(--ds-border); border-radius:10px; padding:10px; background:var(--ds-bg); }
-    .memos-switch { position:absolute; right:calc(100% + 12px); bottom:0; width:104px; height:28px; padding:0; }
+    /* Match the MemOS quick-launch corner geometry and theme tokens. */
+    .memos-switch { position:absolute; right:calc(100% + 12px); bottom:0; width:104px; height:28px; padding:0 8px; font-size:var(--text-xs,12px); border-color:var(--ds-border-strong,var(--ds-border)); border-radius:var(--radius-md,6px); }
     @media(max-width:1020px) { .memos-switch { display:none; } }
     .pi-plugin-slot[data-pi-slot="composerControl"] { display:inline-flex; min-width:0; overflow-x:clip; overflow-clip-margin:2px; }
     #draft { display:block; width:100%; resize:none; padding:6px; color:inherit; background:transparent; border:0; min-height:70px; }
@@ -89,6 +90,7 @@
     }
     const records=new Map();
     const calls=[];
+    let blockRenderer=null, logRoot=null, logHost=null;
     const layers=new Set();
     const layerRoot=document.createElement('div');
     layerRoot.dataset.fixtureLayerRoot='';
@@ -120,6 +122,12 @@
       },
       slots:{
         register(definition) {
+          if (definition.slot==='blockRenderer') {
+            if (definition.language!=='local.pi-sodium-engine:log' || typeof definition.component!=='function') throw new Error('Invalid log block renderer');
+            blockRenderer=definition;
+            calls.push({slot:definition.slot,language:definition.language});
+            return ()=>{ blockRenderer=null; fixture.clearLog(); };
+          }
           if (definition.slot!=='composerControl') throw new Error('Unexpected slot: '+definition.slot);
           if (JSON.stringify(definition.positions)!=='["left"]') throw new Error('Expected left composerControl');
           if (typeof definition.component!=='function') throw new Error('Expected component function');
@@ -155,10 +163,21 @@
     toggle(document.querySelector('#tool-toggle'),document.querySelector('.tool-activity-collapse'),'is-open');
     toggle(document.querySelector('#project-toggle'),document.querySelector('.project'),'collapsed');
     window.fixture={
+      clearLog() { logRoot?.unmount(); logRoot=null; logHost?.remove(); logHost=null; },
+      renderLog(source) {
+        if (!blockRenderer) throw new Error('Log renderer is not registered');
+        this.clearLog();
+        logHost=document.createElement('div');
+        logHost.dataset.piPlugin='local.pi-sodium-engine';
+        document.body.append(logHost);
+        logRoot=ReactDOM.createRoot(logHost);
+        ReactDOM.flushSync(()=>logRoot.render(React.createElement(blockRenderer.component,{language:blockRenderer.language,source})));
+        return logHost;
+      },
       load:()=>renderer.onLoad(pi),
       unload:()=>renderer.onUnload(),
       calls,
-      slots:()=>records.size,
+      slots:()=>records.size + Number(blockRenderer!==null),
       maxSlots:()=>maxSlots,
       layers:()=>layers.size,
       suspend(mode) { layerRoot.hidden=mode==='hidden'; layerRoot.inert=mode==='inert'; permissionInput.hidden=!mode; },

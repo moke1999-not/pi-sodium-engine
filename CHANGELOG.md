@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.3 — 2026-12-20
+
+- Add an official plugin-owned plain-text log block renderer for explicitly namespaced closed code fences.
+- Keep the full source in one read-only text control with scrolling, selection and copy; preserve host rendering for ordinary and streaming code blocks.
+
+## 0.2.2 — 2026-12-20
+
+- Keep recently queried transcript roots resident under the existing 32-root cache limit; evict the least recently used root when capacity is reached.
+- Preserve exact query invalidation, observer cleanup and native fallback behavior.
+
+## 0.2.1 — 2026-12-19
+
+- Separate pure history comparison policy from runtime discovery and hook lifecycle.
+- Keep running/live histories on the original path; reject changed props and list lengths before additional clock reads or deep comparison.
+- Compare newest entries first while retaining descriptor checks, key ordering, bounded work, Context/state behavior and owned restoration.
+- Keep experimental reuse opt-in; validate the refactor directly against 0.2.0 and extend streaming-to-settled user-path regressions.
+
+## 0.2.0 — 2026-12-19
+
+- Add an experimental reversible runtime comparator for recognized transcript history memo components, without rewriting PI files or React state.
+- Keep the original comparator, fall back on changes or unsupported structures, bound discovery/equality work, and restore ownership on disable/unload.
+- Expose an opt-in switch and detection status; preserve existing preferences and the MemOS-aligned launcher. Leave the experimental hook disabled by default because final latency measurements do not show a consistent end-to-end benefit.
+- Validate semantic reuse, live updates, Context/state propagation, lifecycle and isolated official beta.4 session-switch behavior.
+
 ## 0.1.20 — 2026-12-19
 
 - Stack the Sodium launcher above MemOS with a 4px gap, matching its 104px width, 28px minimum height, theme radius, font, padding and border tokens.

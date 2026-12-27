@@ -97,6 +97,7 @@ export function installRowObservationCache(env = globalThis) {
       return native.apply(this, arguments);
     }
     let entry = roots.get(this);
+    if (entry) { roots.delete(this); roots.set(this, entry); }
     if (!entry) {
       if (roots.size >= MAX_ROOTS) {
         const oldest = roots.keys().next().value;

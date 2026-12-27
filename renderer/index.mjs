@@ -13,6 +13,7 @@ const labels = [
   ["enabled", "启用优化", "关闭后立即恢复 PI 原生样式。"],
   ["hiddenMotion", "隐藏会话", "仅暂停已知装饰动画；后台任务照常执行。"],
   ["timestampCache", "消息时间戳", "复用时间格式器，减轻切换会话时的卡顿；显示格式不变。"],
+  ["renderMemo", "历史消息复用（实验性）", "识别宿主历史列表，跳过数据未变化时的重绘；不支持时使用原路径。"],
   ["rowObservationCache", "消息行观察", "只在消息行增删或标记变化时更新行集合，流式文字更新不重复扫描。"] ,
 ];
 const ms = value => value === null ? "无样本" : value.toFixed(1) + " ms";
@@ -90,6 +91,7 @@ function ComposerControl() {
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
   }, [layer, placement]);
   const options = state.engine.getOptions();
+  const memoStats = state.engine.getRenderMemoStats();
   const update = patch => {
     if (state.sampling) { state.cancel(); state.sampling = false; state.report = null; }
     state.engine.setOptions(patch);
@@ -114,11 +116,12 @@ function ComposerControl() {
       "钠引擎", h("span", { className: "sodium-state" }, options.enabled ? "开" : "关")),
     open && layer && createPortal(h("section", { className: "sodium-panel", ref: panel, id, "aria-label": "pi 钠引擎设置" },
       h("header", null, h("h2", null, "pi 钠引擎"), h("button", { type: "button", onClick: () => { setOpen(false); trigger.current?.focus(); }, "aria-label": "关闭设置" }, "关闭")),
-      h("p", { className: "sodium-intro" }, "只减少不可见显示工作，保留全部可见动效。"),
+      h("p", { className: "sodium-intro" }, "复用未变化的消息，保留全部可见动效。"),
       ...labels.map(([key, title, description]) => h("label", { key, className: "sodium-option" },
         h("input", { type: "checkbox", checked: options[key], disabled: key !== "enabled" && !options.enabled,
           onChange: event => update({ [key]: event.target.checked }) }),
         h("span", null, h("strong", null, title), h("small", null, description)))),
+      h("p", { className: "sodium-memo-status" }, "历史消息复用：" + (!options.enabled || !options.renderMemo ? "已关闭" : memoStats?.supported ? "已接入" : memoStats?.status === "waiting" ? "等待识别历史消息列表" : "未识别到兼容组件，使用原路径")),
       !state.engine.getStorageAvailable() && h("p", { role: "status" }, "无法保存偏好，本次窗口仍可使用。"),
       h("div", { className: "sodium-sampling" }, state.sampling
         ? h("button", { type: "button", onClick: stop }, "停止采样")
@@ -154,7 +157,26 @@ const styles = ".sodium-control{display:inline-flex;align-items:center;font-size
 ".sodium-panel{position:fixed;font-size:12px;width:min(360px,calc(100vw - 24px));overflow:auto;box-sizing:border-box;padding:18px;background:var(--ds-bg-primary,#fff);color:var(--ds-text-primary,#202124);border:1px solid var(--ds-border,#b8b8b8);border-radius:10px;box-shadow:0 8px 28px #0003;line-height:1.55;text-align:left;overflow-wrap:anywhere}" +
 ".sodium-panel header{display:flex;align-items:center;justify-content:space-between;gap:12px}.sodium-panel h2{font-size:16px;margin:0}.sodium-panel h3{font-size:13px;margin:0 0 6px}.sodium-panel p{margin:8px 0}.sodium-intro{margin-bottom:16px!important}" +
 ".sodium-option{display:flex;align-items:flex-start;gap:10px;margin:14px 0;cursor:pointer}.sodium-option input{flex:none;margin-top:4px;accent-color:var(--ds-accent,#2766c4)}.sodium-option strong{display:block;font-size:13px;font-weight:600}.sodium-option small{display:block;margin-top:2px}" +
-".sodium-sampling{margin-top:18px;padding-top:16px;border-top:1px solid var(--ds-border,#b8b8b8)}.sodium-report{margin:10px 0}.sodium-panel small,.sodium-boundary{font-size:11px;line-height:1.6}.sodium-boundary{margin-top:16px!important}.sodium-report dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:8px 0}.sodium-report dd{margin:0;font-variant-numeric:tabular-nums}.sodium-attribution{margin-top:10px}.sodium-attribution strong{display:block;font-size:11px}.sodium-attribution ul{padding-left:16px;margin:3px 0}.sodium-attribution li{font-size:11px;overflow-wrap:anywhere}";
+".sodium-sampling{margin-top:18px;padding-top:16px;border-top:1px solid var(--ds-border,#b8b8b8)}.sodium-report{margin:10px 0}.sodium-panel small,.sodium-boundary{font-size:11px;line-height:1.6}.sodium-boundary{margin-top:16px!important}.sodium-report dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:8px 0}.sodium-report dd{margin:0;font-variant-numeric:tabular-nums}.sodium-attribution{margin-top:10px}.sodium-attribution strong{display:block;font-size:11px}.sodium-attribution ul{padding-left:16px;margin:3px 0}.sodium-attribution li{font-size:11px;overflow-wrap:anywhere}" +
+".sodium-log-block{border:1px solid var(--ds-border,#b8b8b8);border-radius:8px;overflow:hidden;background:var(--ds-bg-elevated,var(--ds-bg-primary,#fff));margin:8px 0}.sodium-log-head{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;border-bottom:1px solid var(--ds-border,#b8b8b8);font-size:11px}.sodium-log-copy{font:inherit;color:inherit;background:transparent;border:1px solid var(--ds-border,#b8b8b8);border-radius:5px;padding:3px 8px;cursor:pointer}.sodium-log-copy:focus-visible,.sodium-log-source:focus-visible{outline:2px solid var(--ds-accent,#2766c4);outline-offset:2px}.sodium-log-source{display:block;width:100%;height:min(52vh,420px);min-height:140px;resize:vertical;overflow:auto;border:0;padding:10px;background:transparent;color:inherit;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre;tab-size:2}";
+
+function LogBlock({ source }) {
+  const [copyLabel, setCopyLabel] = useState("复制日志");
+  const copy = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+      await navigator.clipboard.writeText(source);
+      setCopyLabel("已复制");
+    } catch {
+      setCopyLabel("复制失败");
+    }
+  };
+  return h("section", { className: "sodium-log-block" },
+    h("header", { className: "sodium-log-head" },
+      h("span", null, "纯文本日志"),
+      h("button", { type: "button", className: "sodium-log-copy", onClick: copy }, copyLabel)),
+    h("textarea", { className: "sodium-log-source", "aria-label": "日志内容", readOnly: true, spellCheck: false, value: source }));
+}
 
 // The slot can paint outside its composer, but only the host dock can reserve height.
 const dockSpacing = `.chat-width-handles{inset:0 !important;clip-path:inset(0 0 var(--composer-dock-height,168px) 0)} .composer-dock-docked .sodium-control[data-placement="inline"] { position: absolute; } .composer-dock-docked > .composer-stack:has(.sodium-control[data-placement="below"]) { padding-bottom: ${launcherHeight + edgeInset + 4}px; }`;
@@ -170,6 +192,7 @@ export function onLoad(pi) {
     state.dockStyle.textContent = dockSpacing;
     document.head.append(state.dockStyle);
     state.disposeSlot = pi.slots.register({ slot: "composerControl", positions: ["left"], component: ComposerControl });
+    state.disposeLogBlock = pi.slots.register({ slot: "blockRenderer", language: "local.pi-sodium-engine:log", component: LogBlock });
   } catch (error) { onUnload(); throw error; }
 }
 
@@ -177,7 +200,7 @@ export function onUnload() {
   const state = runtime;
   if (!state) return;
   runtime = undefined;
-  for (const dispose of [state.cancel, state.disposeSlot, state.disposeStyle, () => state.dockStyle?.remove(), () => state.engine.dispose(), ...[...state.layers].map(layer => () => layer.close())]) {
+  for (const dispose of [state.cancel, state.disposeSlot, state.disposeLogBlock, state.disposeStyle, () => state.dockStyle?.remove(), () => state.engine.dispose(), ...[...state.layers].map(layer => () => layer.close())]) {
     try { dispose?.(); } catch { console.warn("pi Sodium Engine cleanup failed"); }
   }
   state.layers.clear();
