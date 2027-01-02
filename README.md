@@ -1,4 +1,4 @@
-# pi 钠引擎 0.2.3
+# pi 钠引擎 0.2.4
 
 PI-Desktop 主界面性能插件，提供隐藏会话装饰动画暂停、消息时间戳和行查询缓存，以及按需性能采样。不缩短、跳过或移除任何可见动效。
 
@@ -27,12 +27,13 @@ The new comparator transiently compares message props inside the current rendere
 
 ## 安装
 
-**普通用户请从 [GitHub Release v0.2.3](https://github.com/moke1999-not/pi-sodium-engine/releases/tag/v0.2.3) 下载 `local.pi-sodium-engine-0.2.3.piplug`。这是插件安装包；源码 ZIP 不能安装。**
+**普通用户请从 [GitHub Release v0.2.4](https://github.com/moke1999-not/pi-sodium-engine/releases/tag/v0.2.4) 下载 [`local.pi-sodium-engine-0.2.4.piplug`](https://github.com/moke1999-not/pi-sodium-engine/releases/download/v0.2.4/local.pi-sodium-engine-0.2.4.piplug)。这是插件安装包；`Source code (zip/tar.gz)` 是源码归档，不能安装。**
 
 1. 在 PI-Desktop「插件」页面打开更多菜单，选择「安装插件包」。
 2. 选择下载的 `.piplug`，审核并允许 `renderer.extension` 高风险权限后启用。
 3. 打开聊天会话，点击「钠引擎」配置。
 
+[可选完整性校验文件](https://github.com/moke1999-not/pi-sodium-engine/releases/download/v0.2.4/local.pi-sodium-engine-0.2.4.piplug.sha256)只用于校验，不能安装。
 也可以通过「加载开发插件」选择本目录。安装包是未签名的本地开发包；不是插件市场发布版本。
 
 关闭设置里的「启用优化」会恢复隐藏会话动效。在插件页禁用或卸载会移除按钮、弹层和窄窗预留行，并停止采样。重新加载会沿用已保存的偏好。

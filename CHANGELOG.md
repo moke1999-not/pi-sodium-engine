@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4 — 2026-12-20
+
+- Keep function slot entries and reuse the composer and log views across unrelated host updates.
+- Reuse up to 512 timestamp labels, gated by local instant and formatter identity. Avoid creating a temporary Date on the matched path.
+- Discard stale clipboard feedback after a new request, source replacement or unmount. Preserve selection and scroll on unchanged log input.
+- Keep history comparison opt-in. No new permissions or host changes.
+
 ## 0.2.3 — 2026-12-20
 
 - Add an official plugin-owned plain-text log block renderer for explicitly namespaced closed code fences.
